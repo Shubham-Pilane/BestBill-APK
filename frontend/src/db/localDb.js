@@ -753,3 +753,42 @@ export const getClient = async () => {
 };
 
 export const getDbInstance = () => db;
+
+// Permanently erase local SQLite database and cached account session data
+export const clearAllLocalData = async () => {
+  if (saveTimeout) {
+    clearTimeout(saveTimeout);
+    saveTimeout = null;
+  }
+
+  if (db) {
+    try {
+      db.close();
+    } catch (e) {
+      console.warn('[LOCAL DB] Error closing DB during wipe:', e);
+    }
+    db = null;
+  }
+
+  if (isNative()) {
+    for (const directory of [Directory.Data, Directory.Documents]) {
+      try {
+        await Filesystem.deleteFile({
+          path: 'bestbill.db',
+          directory
+        });
+      } catch (e) {
+        // Ignore if file does not exist in this directory
+      }
+    }
+  }
+
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('bestbill_db');
+    localStorage.removeItem('user');
+    localStorage.removeItem('token');
+    localStorage.removeItem('LAST_SUPABASE_PING_DATE');
+  }
+
+  console.log('[LOCAL DB] All local account and database records wiped.');
+};

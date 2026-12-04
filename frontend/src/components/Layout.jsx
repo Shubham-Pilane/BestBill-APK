@@ -7,10 +7,13 @@ import { toast } from 'react-hot-toast';
 import api from '../services/api';
 import { App as CapacitorApp } from '@capacitor/app';
 import ExitConfirmModal from './ExitConfirmModal';
+import ConfirmModal from './ConfirmModal';
+import { clearAllLocalData } from '../db/localDb';
 import { 
   LayoutDashboard, 
   UtensilsCrossed, 
   LogOut, 
+  Trash2,
   UserCircle, 
   History, 
   Wallet, 
@@ -78,6 +81,8 @@ const Layout = ({ children }) => {
   };
 
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   useEffect(() => {
     let sub = null;
@@ -106,6 +111,22 @@ const Layout = ({ children }) => {
       CapacitorApp.exitApp();
     } else {
       window.history.back();
+    }
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (isDeletingAccount) return;
+    setIsDeletingAccount(true);
+    try {
+      await clearAllLocalData();
+      setShowDeleteConfirm(false);
+      logout();
+      window.location.hash = '#/login';
+      window.location.reload();
+    } catch (err) {
+      console.error('Account deletion error:', err);
+      toast.error('Failed to erase local account data.');
+      setIsDeletingAccount(false);
     }
   };
 
@@ -138,33 +159,31 @@ const Layout = ({ children }) => {
     return true;
   });
 
+  const showLockedModuleToast = () => {
+    const msg = import.meta.env.VITE_BUILD_TARGET === 'playstore'
+      ? "This module is not enabled in your organization's license profile. Contact your BestBill administrator."
+      : "You need license for that to unlock this feature. Contact BestBill Solutions: 9822401802";
+    toast.error(msg, {
+      style: {
+        borderRadius: '12px',
+        background: 'var(--bg-card)',
+        color: '#fff',
+        border: '1px solid #ef4444',
+        fontWeight: '900',
+        fontSize: '14px'
+      }
+    });
+  };
+
   const handleNavClick = (e, item) => {
     if (item.path === '/kitchen-kot' && !simpleKotEnabled) {
       e.preventDefault();
-      toast.error("You need license for that to unlock this feature. Contact BestBill Solutions: 9822401802", {
-        style: {
-          borderRadius: '12px',
-          background: 'var(--bg-card)',
-          color: '#fff',
-          border: '1px solid #ef4444',
-          fontWeight: '900',
-          fontSize: '14px'
-        }
-      });
+      showLockedModuleToast();
       return;
     }
     if (item.path === '/inventory' && !inventoryEnabled) {
       e.preventDefault();
-      toast.error("You need license for that to unlock this feature. Contact BestBill Solutions: 9822401802", {
-        style: {
-          borderRadius: '12px',
-          background: 'var(--bg-card)',
-          color: '#fff',
-          border: '1px solid #ef4444',
-          fontWeight: '900',
-          fontSize: '14px'
-        }
-      });
+      showLockedModuleToast();
       return;
     }
     setMobileMenuOpen(false);
@@ -252,10 +271,32 @@ const Layout = ({ children }) => {
           )}
         </div>
 
-        <div style={{ padding: '16px 24px 24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ padding: '16px 24px 24px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <button onClick={logout} style={{ width: '100%', padding: '14px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.3)', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
             <LogOut size={18} /> {t('nav_logout', 'Sign Out')}
           </button>
+          {!isWaiter && (
+            <button
+              onClick={() => setShowDeleteConfirm(true)}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                backgroundColor: 'transparent',
+                color: 'var(--text-muted)',
+                borderRadius: '10px',
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+                fontWeight: 700,
+                fontSize: '12px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              <Trash2 size={14} /> {t('nav_delete_account', 'Delete Account & Data')}
+            </button>
+          )}
         </div>
       </aside>
 
@@ -265,7 +306,7 @@ const Layout = ({ children }) => {
           <div style={{ backgroundColor: '#fef2f2', borderBottom: '1px solid #fecaca', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', zIndex: 101 }}>
             <AlertTriangle size={20} color="#ef4444" />
             <div style={{ color: '#991b1b', fontSize: '13px', fontWeight: 600, lineHeight: '1.4' }}>
-              <span style={{ fontWeight: 800 }}>License Verification Required:</span> Your application has not been connected to the internet for the last {user.offlineDays || 25} days. Please connect to the internet for at least 2 minutes to verify your license. Otherwise, you will lose access in {30 - (user.offlineDays || 25)} days. For any queries, contact <strong>BestBill Solutions</strong> at <strong>9822401802</strong>.
+              <span style={{ fontWeight: 800 }}>License Verification Required:</span> Your application has not been connected to the internet for the last {user.offlineDays || 25} days. Please connect to the internet for at least 2 minutes to verify your license. Otherwise, you will lose access in {30 - (user.offlineDays || 25)} days. {import.meta.env.VITE_BUILD_TARGET === 'playstore' ? <>Contact your <strong>BestBill administrator</strong> if verification fails.</> : <>For any queries, contact <strong>BestBill Solutions</strong> at <strong>9822401802</strong>.</>}
             </div>
           </div>
         )}
@@ -348,6 +389,14 @@ const Layout = ({ children }) => {
         isOpen={showExitConfirm} 
         onConfirm={handleConfirmExit} 
         onCancel={() => setShowExitConfirm(false)} 
+      />
+      <ConfirmModal
+        isOpen={showDeleteConfirm}
+        title={t('delete_account_title', 'Delete Account & All Local Data?')}
+        message={t('delete_account_message', 'This permanently erases your hotel profile, menu items, billing history, and local database from this device. This cannot be undone.')}
+        confirmText={isDeletingAccount ? 'Deleting...' : t('delete_account_confirm', 'Delete Account & Erase Data')}
+        onConfirm={handleConfirmDeleteAccount}
+        onCancel={() => !isDeletingAccount && setShowDeleteConfirm(false)}
       />
     </div>
   );

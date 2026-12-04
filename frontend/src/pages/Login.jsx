@@ -56,6 +56,8 @@ const Login = () => {
             msgType = 'OFFLINE_SUSPENDED';
           } else if (details.type === 'offline_blocked') {
             msgType = 'OFFLINE_LIMIT_REACHED';
+          } else if (import.meta.env.VITE_BUILD_TARGET === 'playstore') {
+            errorReason = 'Your evaluation period has ended. Enter your organization license key or contact your BestBill administrator.';
           } else {
             errorReason = details.type === 'trial'
               ? 'Your 30-day offline free trial has expired. Please contact BestBill Solutions to renew or activate your license. Mobile: 9822401802'
@@ -247,7 +249,7 @@ const Login = () => {
             </p>
 
             <h1 style={{color: 'var(--text-primary)', fontSize: '26px', fontWeight: 900, margin: '0 0 8px 0' }}>
-              {blockedInfo.type === 'PLAN_EXPIRED' ? 'Plan Expired' : blockedInfo.type === 'OFFLINE_LIMIT_REACHED' ? 'Offline Limit Reached' : blockedInfo.type === 'OFFLINE_SUSPENDED' ? 'Verification Required' : 'Service Suspended'}
+              {blockedInfo.type === 'PLAN_EXPIRED' ? (import.meta.env.VITE_BUILD_TARGET === 'playstore' ? 'Activation Required' : 'Plan Expired') : blockedInfo.type === 'OFFLINE_LIMIT_REACHED' ? 'Offline Limit Reached' : blockedInfo.type === 'OFFLINE_SUSPENDED' ? 'Verification Required' : 'Service Suspended'}
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '14px', fontWeight: 600, lineHeight: '1.6', margin: '0 0 32px 0' }}>
               {blockedInfo.reason}

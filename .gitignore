@@ -50,8 +50,14 @@ Thumbs.db
 # Local SDK download folder
 sdk/
 
-# Compiled APKs
+# Compiled APKs & Play Store bundles
 *.apk
+*.aab
+
+# Release signing keystores and credentials
+*.jks
+*.keystore
+frontend/android/keystore.properties
 
 # JDK downloads and manual tool leftovers
 **/jdk-*/

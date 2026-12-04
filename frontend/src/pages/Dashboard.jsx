@@ -399,11 +399,11 @@ const Dashboard = () => {
               fontWeight: 700
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('plan_label', 'PLAN:')}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('plan_label', import.meta.env.VITE_BUILD_TARGET === 'playstore' ? 'LICENSE:' : 'PLAN:')}</span>
                 <span style={{ color: isLight ? 'var(--text-primary)' : '#0ea5e9', fontWeight: 800 }}>
-                  {subStatus.type === 'trial' ? t('plan_free_trial', 'Free Trial') : 
-                   subStatus.type === 'monthly' ? t('plan_monthly', 'Monthly') : 
-                   subStatus.type === 'yearly' ? t('plan_yearly', 'Yearly') : t('plan_lifetime', 'Lifetime')}
+                  {subStatus.type === 'trial' ? t('plan_free_trial', import.meta.env.VITE_BUILD_TARGET === 'playstore' ? 'Evaluation' : 'Free Trial') : 
+                   subStatus.type === 'monthly' ? t('plan_monthly', import.meta.env.VITE_BUILD_TARGET === 'playstore' ? '30-Day License' : 'Monthly') : 
+                   subStatus.type === 'yearly' ? t('plan_yearly', import.meta.env.VITE_BUILD_TARGET === 'playstore' ? 'Annual License' : 'Yearly') : t('plan_lifetime', import.meta.env.VITE_BUILD_TARGET === 'playstore' ? 'Enterprise' : 'Lifetime')}
                 </span>
               </div>
               {subStatus.type !== 'permanent' && (
@@ -678,7 +678,13 @@ const Dashboard = () => {
             <span style={{ fontWeight: 900, fontSize: '16px' }}>!</span>
           </div>
           <div>
-            {language === 'mr' ? (
+            {import.meta.env.VITE_BUILD_TARGET === 'playstore' ? (
+              language === 'mr' ? (
+                `तुमच्या संस्थेचा परवाना कालावधी ${timeRemainingStr || `${subStatus.daysRemaining} दिवसांत`} संपेल. परवाना की अद्ययावत करण्यासाठी कृपया तुमच्या BestBill प्रशासकाशी संपर्क साधा.`
+              ) : (
+                `Your organization evaluation/license window ends in ${timeRemainingStr || `${subStatus.daysRemaining} day(s)`}. Contact your BestBill administrator or enter an updated organization license key.`
+              )
+            ) : language === 'mr' ? (
               `तुमची सबस्क्रिप्शन ${timeRemainingStr || `${subStatus.daysRemaining} दिवसांत`} संपेल. नूतनीकरणासाठी कृपया BestBill Solutions यांच्याशी संपर्क साधा. मोबाईल: 9822401802`
             ) : (
               `Your subscription will expire in ${timeRemainingStr || `${subStatus.daysRemaining} day(s)`}. Please contact BestBill Solutions to renew your license. Mobile: 9822401802`
