@@ -3,10 +3,15 @@ import api from '../services/api';
 import { toast } from 'react-hot-toast';
 import { shareBillPDFViaWhatsApp } from '../utils/pdfBill';
 import { exportAnalyticsPdf } from '../utils/pdfExporter';
-import { Receipt, History, IndianRupee, Calendar, Search, Ban, CheckCircle, Phone, Printer, MessageCircle, BarChart2, Download, ArrowLeft, ArrowUp, ArrowDown, Edit2 } from 'lucide-react';
+import { Receipt, History, IndianRupee, Calendar, Search, Ban, CheckCircle, Phone, Printer, MessageCircle, BarChart2, Download, ArrowLeft, ArrowUp, ArrowDown, Edit2, Lock, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  getInternalPasswordStatus,
+  verifyInternalPassword,
+  resetBillingHistoryPassword
+} from '../services/internalPasswordService';
 import EditBillModal from '../components/EditBillModal';
 import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
@@ -33,7 +38,18 @@ const safeDate = (dateString) => {
 
 const BillingHistory = () => {
     const { user } = useAuth();
-    const { t, language } = useLanguage();
+    const { t, language, menuLanguage, getItemDisplayName } = useLanguage();
+    const [authChecking, setAuthChecking] = useState(true);
+    const [isLocked, setIsLocked] = useState(false);
+    const [lockPassword, setLockPassword] = useState('');
+    const [showLockPassword, setShowLockPassword] = useState(false);
+    const [lockError, setLockError] = useState('');
+    const [verifyingLock, setVerifyingLock] = useState(false);
+    const [forgotMode, setForgotMode] = useState(false);
+    const [resetInitialCode, setResetInitialCode] = useState('');
+    const [resetNewPwd, setResetNewPwd] = useState('');
+    const [resetConfirmPwd, setResetConfirmPwd] = useState('');
+    const [resettingPwd, setResettingPwd] = useState(false);
     const [bills, setBills] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -93,7 +109,28 @@ const BillingHistory = () => {
     };
 
     useEffect(() => {
-        fetchHistory();
+        let active = true;
+        const initAccess = async () => {
+            try {
+                const status = await getInternalPasswordStatus();
+                if (!active) return;
+                if (status?.hasBillingHistoryPassword) {
+                    setIsLocked(true);
+                    setLoading(false);
+                } else {
+                    setIsLocked(false);
+                    fetchHistory();
+                }
+            } catch (err) {
+                if (!active) return;
+                setIsLocked(false);
+                fetchHistory();
+            } finally {
+                if (active) setAuthChecking(false);
+            }
+        };
+        initAccess();
+        return () => { active = false; };
     }, []);
 
     const [totalExpenses, setTotalExpenses] = useState(0);
@@ -129,8 +166,10 @@ const BillingHistory = () => {
     };
 
     useEffect(() => {
-        fetchExpensesForAnalytics();
-    }, [analyticsFilter, selectedMonth, selectedYear, startDate, endDate]);
+        if (!authChecking && !isLocked) {
+            fetchExpensesForAnalytics();
+        }
+    }, [authChecking, isLocked, analyticsFilter, selectedMonth, selectedYear, startDate, endDate]);
 
     // --- Helper for detecting Parcel ---
     const isParcel = (tableNo) => {
@@ -279,7 +318,11 @@ const BillingHistory = () => {
         
         let arr = Object.values(itemMap);
         if (itemSearchTerm) {
-            arr = arr.filter(i => i.name.toLowerCase().includes(itemSearchTerm.toLowerCase()));
+            const q = itemSearchTerm.toLowerCase();
+            arr = arr.filter(i =>
+                String(i.name || '').toLowerCase().includes(q) ||
+                String(i.marathi_name || '').toLowerCase().includes(q)
+            );
         }
         
         arr.sort((a, b) => {
@@ -458,7 +501,7 @@ const BillingHistory = () => {
                     parcel_sales: totalParcelRevenue
                 },
                 topItems: (itemSales || []).map(i => ({
-                    item_name: i.name,
+                    item_name: getItemDisplayName(i),
                     qty: i.quantity,
                     revenue: i.revenue
                 }))
@@ -482,6 +525,208 @@ const BillingHistory = () => {
         }
         setItemSortConfig({ key, direction });
     };
+
+    const handleUnlockBilling = async (e) => {
+        e.preventDefault();
+        if (!lockPassword.trim()) {
+            setLockError(t('enter_billing_password', 'Please enter Billing History password'));
+            return;
+        }
+        setVerifyingLock(true);
+        setLockError('');
+        try {
+            const res = await verifyInternalPassword({
+                type: 'billing_history',
+                password: lockPassword
+            });
+            if (!res?.valid) {
+                setLockError(res?.message || 'Incorrect Billing History password');
+                return;
+            }
+            setIsLocked(false);
+            setLockPassword('');
+            setLoading(true);
+            fetchHistory();
+        } catch (err) {
+            setLockError(err?.message || 'Verification failed');
+        } finally {
+            setVerifyingLock(false);
+        }
+    };
+
+    const handleForgotPasswordReset = async (e) => {
+        e.preventDefault();
+        if (!resetInitialCode.trim()) {
+            setLockError('Please enter initial access password');
+            return;
+        }
+        if (resetNewPwd.trim() && resetNewPwd.trim() !== resetConfirmPwd.trim()) {
+            setLockError('New passwords do not match');
+            return;
+        }
+        setResettingPwd(true);
+        setLockError('');
+        try {
+            await resetBillingHistoryPassword({
+                initialPassword: resetInitialCode.trim(),
+                newPassword: resetNewPwd.trim()
+            });
+            toast.success(
+                resetNewPwd.trim()
+                    ? 'Billing History password updated!'
+                    : 'Billing History password removed!'
+            );
+            setForgotMode(false);
+            setResetInitialCode('');
+            setResetNewPwd('');
+            setResetConfirmPwd('');
+            setIsLocked(false);
+            setLoading(true);
+            fetchHistory();
+        } catch (err) {
+            setLockError(err?.message || 'Invalid initial access password');
+        } finally {
+            setResettingPwd(false);
+        }
+    };
+
+    if (authChecking) return null;
+
+    if (isLocked) {
+        return (
+            <div style={{ width: '100%', minHeight: '65vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', boxSizing: 'border-box' }}>
+                <div style={{ width: '100%', maxWidth: '420px', backgroundColor: 'var(--bg-card)', border: '1px solid var(--bg-border)', borderRadius: '24px', padding: isMobile ? '22px' : '32px', boxShadow: '0 20px 50px rgba(0, 0, 0, 0.25)', boxSizing: 'border-box' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '10px', marginBottom: '22px' }}>
+                        <div style={{ width: '56px', height: '56px', borderRadius: '18px', backgroundColor: 'rgba(14, 165, 233, 0.12)', border: '1px solid rgba(14, 165, 233, 0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0ea5e9' }}>
+                            {forgotMode ? <KeyRound size={26} /> : <Lock size={26} />}
+                        </div>
+                        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 900, color: 'var(--text-primary)' }}>
+                            {forgotMode ? t('reset_billing_password', 'Reset Billing History Password') : t('billing_history_locked', 'Billing History Protected')}
+                        </h2>
+                        <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                            {forgotMode
+                                ? 'Enter the initial access password (recovery key) and set a new password.'
+                                : 'Enter your configured Billing History password to view invoices and analytics.'}
+                        </p>
+                    </div>
+
+                    {!forgotMode ? (
+                        <form onSubmit={handleUnlockBilling} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                            <div style={{ position: 'relative' }}>
+                                <Lock size={16} style={{ position: 'absolute', left: '14px', top: '14px', color: 'var(--text-muted)' }} />
+                                <input
+                                    autoFocus
+                                    type={showLockPassword ? 'text' : 'password'}
+                                    value={lockPassword}
+                                    onChange={(e) => {
+                                        setLockPassword(e.target.value);
+                                        if (lockError) setLockError('');
+                                    }}
+                                    placeholder={t('enter_billing_password', 'Enter Billing History Password')}
+                                    style={{ width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-base)', border: `2px solid ${lockError ? '#f43f5e' : 'var(--bg-border)'}`, color: 'var(--text-primary)', borderRadius: '14px', padding: '12px 42px 12px 40px', fontSize: '14px', fontWeight: 700, outline: 'none' }}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowLockPassword(prev => !prev)}
+                                    style={{ position: 'absolute', right: '12px', top: '12px', border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px' }}
+                                >
+                                    {showLockPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                </button>
+                            </div>
+
+                            {lockError && (
+                                <div style={{ fontSize: '12px', fontWeight: 800, color: '#f43f5e', backgroundColor: 'rgba(244, 63, 94, 0.1)', border: '1px solid rgba(244, 63, 94, 0.25)', borderRadius: '10px', padding: '8px 12px' }}>
+                                    {lockError}
+                                </div>
+                            )}
+
+                            <button
+                                type="submit"
+                                disabled={verifyingLock}
+                                style={{ width: '100%', padding: '13px', borderRadius: '14px', border: 'none', backgroundColor: '#0ea5e9', color: '#ffffff', fontWeight: 900, fontSize: '14px', cursor: verifyingLock ? 'wait' : 'pointer' }}
+                            >
+                                {verifyingLock ? 'Verifying...' : 'Unlock Billing History'}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setForgotMode(true);
+                                    setLockError('');
+                                    setResetInitialCode('');
+                                    setResetNewPwd('');
+                                    setResetConfirmPwd('');
+                                }}
+                                style={{ border: 'none', background: 'none', color: '#38bdf8', fontSize: '13px', fontWeight: 800, cursor: 'pointer', padding: '4px', alignSelf: 'center' }}
+                            >
+                                Forgot Password?
+                            </button>
+                        </form>
+                    ) : (
+                        <form onSubmit={handleForgotPasswordReset} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            <input
+                                autoFocus
+                                type="password"
+                                value={resetInitialCode}
+                                onChange={(e) => {
+                                    setResetInitialCode(e.target.value);
+                                    if (lockError) setLockError('');
+                                }}
+                                placeholder="Initial Access Password"
+                                style={{ width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-base)', border: '2px solid var(--bg-border)', color: 'var(--text-primary)', borderRadius: '12px', padding: '12px 14px', fontSize: '14px', fontWeight: 700, outline: 'none' }}
+                            />
+                            <input
+                                type="password"
+                                value={resetNewPwd}
+                                onChange={(e) => {
+                                    setResetNewPwd(e.target.value);
+                                    if (lockError) setLockError('');
+                                }}
+                                placeholder="New Password (blank to remove)"
+                                style={{ width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-base)', border: '2px solid var(--bg-border)', color: 'var(--text-primary)', borderRadius: '12px', padding: '12px 14px', fontSize: '14px', fontWeight: 700, outline: 'none' }}
+                            />
+                            <input
+                                type="password"
+                                value={resetConfirmPwd}
+                                onChange={(e) => {
+                                    setResetConfirmPwd(e.target.value);
+                                    if (lockError) setLockError('');
+                                }}
+                                placeholder="Confirm New Password"
+                                style={{ width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-base)', border: '2px solid var(--bg-border)', color: 'var(--text-primary)', borderRadius: '12px', padding: '12px 14px', fontSize: '14px', fontWeight: 700, outline: 'none' }}
+                            />
+
+                            {lockError && (
+                                <div style={{ fontSize: '12px', fontWeight: 800, color: '#f43f5e', backgroundColor: 'rgba(244, 63, 94, 0.1)', border: '1px solid rgba(244, 63, 94, 0.25)', borderRadius: '10px', padding: '8px 12px' }}>
+                                    {lockError}
+                                </div>
+                            )}
+
+                            <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setForgotMode(false);
+                                        setLockError('');
+                                    }}
+                                    style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-base)', color: 'var(--text-secondary)', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={resettingPwd}
+                                    style={{ flex: 1, padding: '12px', borderRadius: '12px', border: 'none', backgroundColor: '#10b981', color: '#ffffff', fontWeight: 900, fontSize: '13px', cursor: resettingPwd ? 'wait' : 'pointer' }}
+                                >
+                                    {resettingPwd ? 'Resetting...' : 'Reset & Unlock'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+                </div>
+            </div>
+        );
+    }
 
     if (loading) return null;
 
@@ -966,7 +1211,7 @@ const BillingHistory = () => {
                                         ) : (
                                             itemSales.map((item, i) => (
                                                 <tr key={i}>
-                                                    <td style={tdStyle}>{language === 'mr' && item.marathi_name ? item.marathi_name : item.name}</td>
+                                                    <td style={tdStyle}>{getItemDisplayName(item)}</td>
                                                     <td style={tdStyle}>{item.quantity}</td>
                                                     <td style={{...tdStyle, color: '#10b981', fontWeight: 800}}>₹{item.revenue.toFixed(2)}</td>
                                                 </tr>
@@ -1016,7 +1261,7 @@ const BillingHistory = () => {
                         ) : (
                             (selectedBill.items || []).map((i, idx) => (
                                 <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 40px 75px', fontSize: isMobile ? '13px' : '15px', fontWeight: 800, marginBottom: '6px', color: selectedBill.is_paid ? 'white' : 'var(--text-primary)' }}>
-                                <span>{language === 'mr' && i.marathi_name ? i.marathi_name : i.name}</span><span style={{ textAlign: 'right' }}>₹{Number.isInteger(Number(i.price)) ? Math.round(i.price) : Number(i.price || 0).toFixed(2)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
+                                <span>{getItemDisplayName(i)}</span><span style={{ textAlign: 'right' }}>₹{Number.isInteger(Number(i.price)) ? Math.round(i.price) : Number(i.price || 0).toFixed(2)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
                                 </div>
                             ))
                         )}

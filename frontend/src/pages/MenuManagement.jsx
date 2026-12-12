@@ -6,7 +6,8 @@ import { Plus, Utensils, Tag, IndianRupee, Layers, ListChecks, Trash2, Edit2, X,
 import { useLanguage } from '../context/LanguageContext';
 
 const MenuManagement = () => {
-  const { language, t } = useLanguage();
+  const { language, menuLanguage, t, getCategoryDisplayName } = useLanguage();
+  const showMarathi = language === 'mr' || menuLanguage === 'mr';
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
   const [newCatName, setNewCatName] = useState('');
@@ -44,9 +45,9 @@ const MenuManagement = () => {
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
 
   useEffect(() => {
-    // App language change re-fetches
+    // App or Menu language change re-fetches
     fetchData(currentPage, searchTerm);
-  }, [language]);
+  }, [language, menuLanguage]);
 
   const fetchData = async (page = 1, search = '') => {
     try {
@@ -179,8 +180,12 @@ const MenuManagement = () => {
           const res = await api.delete(`/menu/categories/${id}`);
           fetchData(currentPage, searchTerm);
           toast.success(res.data?.message || 'Category deleted');
-          setConfirmModal({ ...confirmModal, isOpen: false });
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err) {
+          if (err?.isDeleteCancelled) {
+            setConfirmModal(prev => ({ ...prev, isOpen: false }));
+            return;
+          }
           toast.error(err.response?.data?.message || 'Delete failed');
         }
       }
@@ -223,8 +228,12 @@ const MenuManagement = () => {
           const res = await api.delete(`/menu/items/${id}`);
           fetchData(currentPage, searchTerm);
           toast.success(res.data?.message || 'Item deleted');
-          setConfirmModal({ ...confirmModal, isOpen: false });
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err) {
+          if (err?.isDeleteCancelled) {
+            setConfirmModal(prev => ({ ...prev, isOpen: false }));
+            return;
+          }
           toast.error(err.response?.data?.message || 'Delete failed');
         }
       }
@@ -275,6 +284,11 @@ const MenuManagement = () => {
           toast.success(`Menu items successfully deleted`, { id: loadingToast });
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err) {
+          toast.dismiss(loadingToast);
+          if (err?.isDeleteCancelled) {
+            setConfirmModal(prev => ({ ...prev, isOpen: false }));
+            return;
+          }
           toast.error(err.response?.data?.message || 'Delete failed', { id: loadingToast });
         }
       }
@@ -326,32 +340,129 @@ const MenuManagement = () => {
   };
 
   return (
-    <div style={{ width: '100%', maxWidth: '1400px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      
-      {/* Removed Language Tabs */}
+    <div className="menu-mgmt-root" style={{ width: '100%', maxWidth: '1400px', display: 'flex', flexDirection: 'column', gap: '24px', boxSizing: 'border-box', overflowX: 'hidden' }}>
+      <style>{`
+        .menu-mgmt-root *, .menu-mgmt-root *::before, .menu-mgmt-root *::after {
+          box-sizing: border-box;
+        }
+        .menu-mgmt-col {
+          min-width: 0;
+          max-width: 100%;
+        }
+        .menu-mgmt-cat-card {
+          background-color: var(--bg-card);
+          border-radius: 32px;
+          padding: 24px 32px;
+          border: 1px solid var(--border-rgba-05);
+          max-width: 100%;
+        }
+        .menu-mgmt-live-card {
+          background-color: var(--bg-card);
+          border-radius: 32px;
+          padding: 40px;
+          border: 1px solid var(--border-rgba-05);
+          max-width: 100%;
+        }
+        .menu-mgmt-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          flex-wrap: wrap;
+          margin-bottom: 32px;
+        }
+        .menu-mgmt-actions {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          align-items: flex-end;
+        }
+        .menu-mgmt-action-btn {
+          width: 210px;
+          max-width: 100%;
+          justify-content: center;
+        }
+        .menu-mgmt-cat-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          flex-wrap: wrap;
+          cursor: pointer;
+          user-select: none;
+        }
+        @media (max-width: 768px) {
+          .menu-mgmt-cat-card,
+          .menu-mgmt-live-card {
+            padding: 16px !important;
+            border-radius: 20px !important;
+          }
+          .menu-mgmt-header {
+            margin-bottom: 20px !important;
+            gap: 12px !important;
+          }
+          .menu-mgmt-actions {
+            width: 100% !important;
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            align-items: stretch !important;
+          }
+          .menu-mgmt-action-btn {
+            width: auto !important;
+            flex: 1 1 140px !important;
+            padding: 10px 12px !important;
+            font-size: 12px !important;
+          }
+          .menu-mgmt-expand-btn {
+            padding: 6px 10px !important;
+            font-size: 12px !important;
+            margin-left: auto;
+          }
+          .menu-mgmt-form {
+            gap: 14px !important;
+          }
+          .menu-mgmt-item-card {
+            padding: 14px !important;
+            gap: 12px !important;
+          }
+          .menu-mgmt-item-meta {
+            padding: 0 !important;
+            min-width: 100% !important;
+          }
+          .menu-mgmt-item-price-actions {
+            width: 100% !important;
+            justify-content: space-between !important;
+            gap: 12px !important;
+          }
+          .menu-mgmt-item-actions {
+            border-left: none !important;
+            padding-left: 0 !important;
+          }
+        }
+      `}</style>
 
       <div className="responsive-grid-12" style={{ width: '100%' }}>
       
       {/* Category Management Column */}
-      <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '32px' }}>
-        <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: '32px', padding: '24px 32px', border: '1px solid var(--border-rgba-05)' }}>
+      <div className="menu-mgmt-col" style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div className="menu-mgmt-cat-card">
           {/* Collapsible Header */}
           <div 
+            className="menu-mgmt-cat-header"
             onClick={() => setIsGroupsCardExpanded(!isGroupsCardExpanded)}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <div style={{ width: '44px', height: '44px', backgroundColor: 'rgba(99, 102, 241, 0.1)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                 <Layers size={22} style={{ color: '#818cf8', margin: 'auto' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 160px' }}>
+              <div style={{ width: '40px', height: '40px', flexShrink: 0, backgroundColor: 'rgba(99, 102, 241, 0.1)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                 <Layers size={20} style={{ color: '#818cf8', margin: 'auto' }} />
               </div>
-              <div>
-                <h2 style={{fontSize: '18px', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>{t('menu_groups', 'Groups & Categories')}</h2>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)', margin: 0, wordBreak: 'break-word'}}>{t('menu_groups', 'Groups & Categories')}</h2>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 700 }}>
                   {categories.length} {t('category_name', 'Categories')}
                 </span>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '12px', backgroundColor: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: '#818cf8', fontWeight: 800, fontSize: '13px' }}>
+            <div className="menu-mgmt-expand-btn" style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '12px', backgroundColor: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: '#818cf8', fontWeight: 800, fontSize: '13px', whiteSpace: 'nowrap', flexShrink: 0 }}>
               {isGroupsCardExpanded ? t('collapse', 'Collapse') : t('expand_manage', 'Expand & Manage')}
               {isGroupsCardExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
             </div>
@@ -375,7 +486,7 @@ const MenuManagement = () => {
                     />
                   </div>
                 </div>
-                {language === 'mr' && (
+                {showMarathi && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <label style={{ fontSize: '11px', fontWeight: 900, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Marathi Category Title</label>
                     <div style={{ position: 'relative' }}>
@@ -399,33 +510,37 @@ const MenuManagement = () => {
                 <h3 style={{ fontSize: '10px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.2em', borderBottom: '1px solid var(--bg-border)', paddingBottom: '8px', margin: 0 }}>{t('menu_groups', 'Category Groups')}</h3>
                 {(categories || []).map(cat => {
                   return (
-                    <div key={cat.id} style={{ backgroundColor: 'var(--bg-base)', border: '1px solid var(--bg-border)', borderRadius: '16px', padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <Tag size={16} style={{ color: '#818cf8' }} />
+                    <div key={cat.id} style={{ backgroundColor: 'var(--bg-base)', border: '1px solid var(--bg-border)', borderRadius: '16px', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                        <Tag size={16} style={{ color: '#818cf8', flexShrink: 0 }} />
                         {editingCatId === cat.id ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, width: '100%' }}>
                             <input
                               autoFocus
                               value={editCatName}
                               onChange={(e) => setEditCatName(e.target.value)}
                               placeholder="English"
-                              style={{ background: 'var(--bg-card)', border: '1px solid #38bdf8', outline: 'none', color: '#38bdf8', fontWeight: 900, textTransform: 'uppercase', padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}
+                              style={{ width: '100%', background: 'var(--bg-card)', border: '1px solid #38bdf8', outline: 'none', color: '#38bdf8', fontWeight: 900, textTransform: 'uppercase', padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}
                             />
-                            {language === 'mr' && (
+                            {showMarathi && (
                               <input
                                 value={editCatMarathiName}
                                 onChange={(e) => setEditCatMarathiName(e.target.value)}
                                 placeholder="Marathi"
                                 onKeyDown={(e) => e.key === 'Enter' && saveCategoryUpdate(cat.id)}
-                                style={{ background: 'var(--bg-card)', border: '1px solid #10b981', outline: 'none', color: '#10b981', fontWeight: 900, padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}
+                                style={{ width: '100%', background: 'var(--bg-card)', border: '1px solid #10b981', outline: 'none', color: '#10b981', fontWeight: 900, padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}
                               />
                             )}
                           </div>
                         ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ textTransform: 'uppercase', fontWeight: 800, fontSize: '14px', color: 'var(--text-primary)' }}>{cat.name}</span>
-                            {language === 'mr' && cat.marathi_name && (
-                              <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>{cat.marathi_name}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                            <span style={{ textTransform: 'uppercase', fontWeight: 800, fontSize: '14px', color: 'var(--text-primary)', wordBreak: 'break-word' }}>
+                              {menuLanguage === 'mr' ? getCategoryDisplayName(cat) : cat.name}
+                            </span>
+                            {showMarathi && (menuLanguage === 'mr' ? (cat.marathi_name && cat.name !== cat.marathi_name && cat.name) : cat.marathi_name) && (
+                              <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                {menuLanguage === 'mr' ? cat.name : cat.marathi_name}
+                              </span>
                             )}
                           </div>
                         )}
@@ -449,28 +564,28 @@ const MenuManagement = () => {
       </div>
 
       {/* Item Management Column */}
-      <div style={{ gridColumn: 'span 8', display: 'flex', flexDirection: 'column', gap: '32px' }}>
-        <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: '32px', padding: '40px', border: '1px solid var(--border-rgba-05)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '32px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <div style={{ width: '44px', height: '44px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                 <Utensils size={22} style={{ color: '#10b981' }} />
+      <div className="menu-mgmt-col" style={{ gridColumn: 'span 8', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div className="menu-mgmt-live-card">
+          <div className="menu-mgmt-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <div style={{ width: '40px', height: '40px', flexShrink: 0, backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                 <Utensils size={20} style={{ color: '#10b981' }} />
               </div>
-              <h2 style={{fontSize: '18px', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>{language === 'mr' ? t('create_marathi_menu', 'मराठी मेनू तयार करा') : t('add_to_live_menu', 'Add To Live Menu')}</h2>
+              <h2 style={{fontSize: '17px', fontWeight: 900, color: 'var(--text-primary)', margin: 0}}>{language === 'mr' ? t('create_marathi_menu', 'मराठी मेनू तयार करा') : t('add_to_live_menu', 'Add To Live Menu')}</h2>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-              <label style={{ backgroundColor: 'rgba(14, 165, 233, 0.1)', color: '#0ea5e9', border: '1px solid rgba(14, 165, 233, 0.2)', padding: '10px 16px', borderRadius: '12px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: 'all 0.2s', width: '210px', justifyContent: 'center', margin: 0 }}>
-                <UploadCloud size={18} /> {t('import_csv', 'Import Menu CSV')}
+            <div className="menu-mgmt-actions">
+              <label className="menu-mgmt-action-btn" style={{ backgroundColor: 'rgba(14, 165, 233, 0.1)', color: '#0ea5e9', border: '1px solid rgba(14, 165, 233, 0.2)', padding: '10px 16px', borderRadius: '12px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: 'all 0.2s', margin: 0 }}>
+                <UploadCloud size={18} style={{ flexShrink: 0 }} /> <span>{t('import_csv', 'Import Menu CSV')}</span>
                 <input type="file" accept=".csv, text/csv, application/vnd.ms-excel, text/plain, text/comma-separated-values" style={{ display: 'none' }} onChange={handleFileUpload} />
               </label>
-              <button onClick={deleteAllMenu} type="button" style={{ backgroundColor: 'rgba(244, 63, 94, 0.1)', color: '#f43f5e', border: '1px solid rgba(244, 63, 94, 0.2)', padding: '10px 16px', borderRadius: '12px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: 'all 0.2s', width: '210px', justifyContent: 'center' }}>
-                <Trash2 size={18} /> {t('delete_menu', 'Delete Entire Menu')}
+              <button onClick={deleteAllMenu} type="button" className="menu-mgmt-action-btn" style={{ backgroundColor: 'rgba(244, 63, 94, 0.1)', color: '#f43f5e', border: '1px solid rgba(244, 63, 94, 0.2)', padding: '10px 16px', borderRadius: '12px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', transition: 'all 0.2s' }}>
+                <Trash2 size={18} style={{ flexShrink: 0 }} /> <span>{t('delete_menu', 'Delete Entire Menu')}</span>
               </button>
             </div>
           </div>
 
-          <form onSubmit={addItem} style={{ gap: '24px' }} className="responsive-grid-12">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 2' }}>
+          <form onSubmit={addItem} style={{ gap: '24px', width: '100%' }} className="responsive-grid-12 menu-mgmt-form">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 2', minWidth: 0 }}>
               <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('item_no_auto', 'Item No. (Auto)')}</label>
               <input
                 type="number"
@@ -481,7 +596,7 @@ const MenuManagement = () => {
                 onChange={(e) => setNewItem({...newItem, item_number: e.target.value})}
               />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: language === 'mr' ? 'span 4' : 'span 6' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: showMarathi ? 'span 4' : 'span 6', minWidth: 0 }}>
               <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('item_name', 'Dish Name')} (English)</label>
               <input
                 type="text"
@@ -491,8 +606,8 @@ const MenuManagement = () => {
                 required
               />
             </div>
-            {language === 'mr' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 3' }}>
+            {showMarathi && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 3', minWidth: 0 }}>
                 <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Marathi Name</label>
                 <input
                   type="text"
@@ -502,7 +617,7 @@ const MenuManagement = () => {
                 />
               </div>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: language === 'mr' ? 'span 3' : 'span 4' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: showMarathi ? 'span 3' : 'span 4', minWidth: 0 }}>
               <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('item_price', 'Price (₹)')}</label>
               <div style={{ position: 'relative' }}>
                 <IndianRupee style={{ position: 'absolute', top: '15px', left: '16px', color: 'var(--text-muted)' }} size={16} />
@@ -515,7 +630,7 @@ const MenuManagement = () => {
                 />
               </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 6' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 6', minWidth: 0 }}>
               <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('category_name', 'Category')}</label>
               <select
                 style={{width: '100%', backgroundColor: 'var(--bg-base)', border: '2px solid var(--bg-border)', color: 'var(--text-primary)', padding: '14px 16px', borderRadius: '16px', outline: 'none', fontSize: '14px', fontWeight: 700 }}
@@ -524,11 +639,11 @@ const MenuManagement = () => {
               >
                 <option value="">{t('select_category', '-- Select Category --')}</option>
                 {(categories || []).map(cat => (
-                  <option key={cat.id} value={cat.id}>{cat.name.toUpperCase()} {language === 'mr' && cat.marathi_name ? `(${cat.marathi_name})` : ''}</option>
+                  <option key={cat.id} value={cat.id}>{cat.name.toUpperCase()} {showMarathi && cat.marathi_name ? `(${cat.marathi_name})` : ''}</option>
                 ))}
               </select>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 6' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', gridColumn: 'span 6', minWidth: 0 }}>
               <label style={{ fontSize: '11px', fontWeight: 950, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('description_label', 'Description')}</label>
               <input
                 type="text"
@@ -537,7 +652,7 @@ const MenuManagement = () => {
                 onChange={(e) => setNewItem({...newItem, description: e.target.value})}
               />
             </div>
-            <button type="submit" style={{ gridColumn: 'span 12', backgroundColor: '#10b981', color: 'white', border: 'none', padding: '18px', borderRadius: '20px', fontSize: '16px', fontWeight: 950, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
+            <button type="submit" style={{ gridColumn: 'span 12', width: '100%', backgroundColor: '#10b981', color: 'white', border: 'none', padding: '18px', borderRadius: '20px', fontSize: '16px', fontWeight: 950, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
               <Plus size={22} strokeWidth={4} /> {t('add_item', 'Publish To Menu')}
             </button>
           </form>
@@ -564,7 +679,7 @@ const MenuManagement = () => {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {(items || []).map(item => (
-              <div key={item.id} style={{ 
+              <div key={item.id} className="menu-mgmt-item-card" style={{ 
                 backgroundColor: 'var(--bg-card)', 
                 border: editingItemId === item.id ? '2px solid #38bdf8' : '1px solid var(--border-rgba-05)', 
                 borderRadius: '16px', 
@@ -575,15 +690,16 @@ const MenuManagement = () => {
                 alignItems: 'center', 
                 justifyContent: 'space-between',
                 transition: 'all 0.2s ease',
-                cursor: 'default'
+                cursor: 'default',
+                maxWidth: '100%'
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '24px', flex: 1, minWidth: '250px', flexWrap: 'wrap' }}>
-                   <div style={{ display: 'flex', flexDirection: 'column', minWidth: '120px', gap: '6px' }}>
-                      <span style={{ fontSize: '9px', color: '#10b981', fontWeight: 950, textTransform: 'uppercase', letterSpacing: '0.1em', backgroundColor: 'rgba(16, 185, 129, 0.08)', padding: '2px 8px', borderRadius: '6px', width: 'fit-content' }}>
-                        {language === 'mr' && item.marathi_category ? item.marathi_category : item.category_name}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 240px', minWidth: 0, flexWrap: 'wrap' }}>
+                   <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 160px', gap: '6px' }}>
+                      <span style={{ fontSize: '9px', color: '#10b981', fontWeight: 950, textTransform: 'uppercase', letterSpacing: '0.1em', backgroundColor: 'rgba(16, 185, 129, 0.08)', padding: '2px 8px', borderRadius: '6px', width: 'fit-content', maxWidth: '100%' }}>
+                        {showMarathi && item.marathi_category ? item.marathi_category : item.category_name}
                       </span>
                       {editingItemId === item.id ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', maxWidth: '240px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span style={{ fontSize: '11px', fontWeight: 900, color: '#38bdf8' }}>{t('item_no_short', 'No:')}</span>
                             <input
@@ -596,27 +712,31 @@ const MenuManagement = () => {
                               title="Edit Item Number"
                             />
                           </div>
-                          <input placeholder="English Name" value={editItemData.name} onChange={(e) => setEditItemData({...editItemData, name: e.target.value})} style={{background: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '8px', fontSize: '14px', fontWeight: 900, width: '200px' }} />
-                          {language === 'mr' && (
-                            <input placeholder="Marathi Name" value={editItemData.marathi_name} onChange={(e) => setEditItemData({...editItemData, marathi_name: e.target.value})} style={{background: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '8px', fontSize: '14px', fontWeight: 900, width: '200px' }} />
+                          <input placeholder="English Name" value={editItemData.name} onChange={(e) => setEditItemData({...editItemData, name: e.target.value})} style={{background: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '8px', fontSize: '14px', fontWeight: 900, width: '100%' }} />
+                          {showMarathi && (
+                            <input placeholder="Marathi Name" value={editItemData.marathi_name} onChange={(e) => setEditItemData({...editItemData, marathi_name: e.target.value})} style={{background: 'var(--bg-base)', border: '1px solid var(--bg-border)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '8px', fontSize: '14px', fontWeight: 900, width: '100%' }} />
                           )}
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '12px', fontWeight: 900, color: '#0284c7', backgroundColor: 'rgba(14, 165, 233, 0.12)', border: '1px solid rgba(14, 165, 233, 0.25)', padding: '1px 7px', borderRadius: '6px', letterSpacing: '0.02em', flexShrink: 0 }}>
                               #{item.item_number || '-'}
                             </span>
-                            <h4 style={{fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', margin: 0, textTransform: 'uppercase' }}>{item.name}</h4>
+                            <h4 style={{fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', margin: 0, textTransform: 'uppercase', wordBreak: 'break-word'}}>
+                              {menuLanguage === 'mr' && item.marathi_name ? item.marathi_name : item.name}
+                            </h4>
                           </div>
-                          {language === 'mr' && item.marathi_name && (
-                            <span style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 700, marginTop: '2px' }}>{item.marathi_name}</span>
+                          {showMarathi && (menuLanguage === 'mr' ? (item.marathi_name && item.name) : item.marathi_name) && (
+                            <span style={{ fontSize: '14px', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>
+                              {menuLanguage === 'mr' ? item.name : item.marathi_name}
+                            </span>
                           )}
                         </div>
                       )}
                    </div>
                    
-                   <div style={{ flex: 1, padding: '0 16px', minWidth: '220px' }}>
+                   <div className="menu-mgmt-item-meta" style={{ flex: '1 1 160px', padding: '0 12px', minWidth: 0 }}>
                       {editingItemId === item.id ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                           <label style={{ fontSize: '10px', fontWeight: 900, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('item_description_details', 'Item Description / Details')}</label>
@@ -641,13 +761,13 @@ const MenuManagement = () => {
                           />
                         </div>
                       ) : (
-                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0, lineHeight: '1.4' }}>{item.description || t('no_description', 'No description provided')}</p>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0, lineHeight: '1.4', wordBreak: 'break-word' }}>{item.description || t('no_description', 'No description provided')}</p>
                       )}
                    </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '32px', flexWrap: 'wrap' }}>
-                   <div style={{ textAlign: 'right', minWidth: '80px' }}>
+                <div className="menu-mgmt-item-price-actions" style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+                   <div style={{ textAlign: 'right', minWidth: '64px' }}>
                       {editingItemId === item.id ? (
                         <div style={{ position: 'relative' }}>
                           <span style={{ position: 'absolute', left: '8px', top: '6px', color: '#10b981', fontSize: '14px', fontWeight: 900 }}>₹</span>
@@ -658,7 +778,7 @@ const MenuManagement = () => {
                       )}
                    </div>
 
-                   <div style={{ display: 'flex', gap: '10px', borderLeft: '1px solid var(--border-rgba-05)', paddingLeft: '24px' }}>
+                   <div className="menu-mgmt-item-actions" style={{ display: 'flex', gap: '10px', borderLeft: '1px solid var(--border-rgba-05)', paddingLeft: '16px' }}>
                       {editingItemId === item.id ? (
                         <>
                           <button onClick={() => setEditingItemId(null)} style={{ padding: '8px', color: 'var(--text-muted)', background: 'rgba(100, 116, 139, 0.1)', border: 'none', borderRadius: '10px', cursor: 'pointer' }}><X size={18} /></button>

@@ -16,6 +16,7 @@ import CancelOrders from './pages/CancelOrders';
 import ExpenseManagement from './pages/ExpenseManagement';
 import { startCloudSyncScheduler } from './services/cloudSyncService';
 import Layout from './components/Layout';
+import DeletePasswordModal from './components/DeletePasswordModal';
 import './index.css';
 
 if (typeof window !== 'undefined') {
@@ -159,6 +160,7 @@ function App() {
                 } />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              <DeletePasswordModal />
               <Toaster 
                 position="top-right" 
                 containerStyle={{ pointerEvents: 'none' }}

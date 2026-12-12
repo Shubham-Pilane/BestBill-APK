@@ -341,7 +341,8 @@ const InventoryManagement = () => {
             toast.success('Ingredient deleted');
             fetchData();
         } catch (err) {
-            toast.error('Delete failed');
+            if (err?.isDeleteCancelled) return;
+            toast.error(err.response?.data?.message || 'Delete failed');
         }
     };
 

@@ -12,7 +12,7 @@ import { onUpdate } from '../services/socketService';
 const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) => {
   if (!table) return null;
   const { user } = useAuth();
-  const { t, language } = useLanguage();
+  const { t, language, menuLanguage, getItemDisplayName, getCategoryDisplayName } = useLanguage();
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth < 768);
   const [categories, setCategories] = useState(initialMenu?.categories || []);
   const [allItems, setAllItems] = useState([]);
@@ -361,7 +361,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
       newItems.push({ ...item, quantity: 1, menu_item_id: item.id, tempId: Date.now() });
     }
     setOrderItems(newItems);
-    toast.success(`+ ${item.name}`, { id: `add-${item.id}` });
+    toast.success(`+ ${getItemDisplayName(item)}`, { id: `add-${item.id}` });
 
     try {
       const res = await api.post(`/tables/${table.id}/order`, {
@@ -484,7 +484,12 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
           return;
       }
       
-      toast.success(t('toast_kot_sent_kitchen', 'KOT Sent to Kitchen!'), { id: tKotLoading });
+      toast.success(
+        res.data?.kot_number
+          ? `${t('toast_kot_sent_kitchen', 'KOT Sent to Kitchen!')} (#${res.data.kot_number})`
+          : t('toast_kot_sent_kitchen', 'KOT Sent to Kitchen!'),
+        { id: tKotLoading }
+      );
       
       if (table.table_number !== 'Parcel Counter') {
         onClose();
@@ -495,7 +500,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
       }
     } catch (err) {
       const errorMsg = err.response?.data?.message || 'Failed to print KOT';
-      toast.error(errorMsg, { id: t });
+      toast.error(errorMsg, { id: tKotLoading });
     }
   };
   const validateCreditDetails = () => {
@@ -962,7 +967,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                               </span>
                             ) : null}
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: 'uppercase' }}>
-                              {language === 'mr' && s.marathi_name ? s.marathi_name : s.name}
+                              {getItemDisplayName(s)}
                             </span>
                           </div>
                           <span style={{ color: isSelected ? '#ffffff' : '#10b981', fontWeight: 900, flexShrink: 0, marginLeft: '8px' }}>₹{s.price}</span>
@@ -1035,15 +1040,15 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                       transition: 'all 0.15s'
                     }}
                   >
-                    {(language === 'mr' && cat.marathi_name ? cat.marathi_name : cat.name).toUpperCase()}
+                    {String(getCategoryDisplayName(cat)).toUpperCase()}
                   </button>
                 ))}
               </div>
 
             </div>
             
-            {/* Menu Items List - Neat & Compact Cards */}
-            <div style={{ flex: 1, padding: '16px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', paddingBottom: isMobile && orderItems.length > 0 ? '80px' : '16px' }}>
+            {/* Menu Items List - Compact Single-Line Cards */}
+            <div style={{ flex: 1, padding: isMobile ? '8px 10px' : '12px 16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: isMobile ? '6px' : '8px', paddingBottom: isMobile && orderItems.length > 0 ? '80px' : (isMobile ? '12px' : '16px') }}>
               {items.map(item => {
                 const cartItem = orderItems.find(i => (i.menu_item_id || i.id) === item.id);
                 const currentQty = cartItem ? cartItem.quantity : 0;
@@ -1055,50 +1060,56 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                     style={{ 
                       backgroundColor: currentQty > 0 ? 'rgba(14, 165, 233, 0.1)' : 'var(--bg-card)', 
                       border: currentQty > 0 ? '1px solid #0ea5e9' : '1px solid var(--border-color)', 
-                      padding: '14px 18px', 
-                      borderRadius: '16px', 
+                      padding: isMobile ? '7px 10px' : '10px 14px', 
+                      borderRadius: isMobile ? '10px' : '12px', 
+                      minHeight: isMobile ? '44px' : '46px',
                       cursor: 'pointer', 
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: isMobile ? '6px' : '10px',
                       transition: 'all 0.15s ease'
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, paddingRight: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
-                        <button
-                          onClick={(e) => togglePinItem(e, item)}
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: item.is_pinned ? '#f59e0b' : 'var(--text-muted)' }}
-                          title={item.is_pinned ? "Unpin item" : "Pin item to top"}
-                        >
-                          <Pin size={16} fill={item.is_pinned ? '#f59e0b' : 'none'} />
-                        </button>
-                        {item.item_number ? (
-                          <span style={{ fontSize: '11px', fontWeight: 900, color: '#0284c7', backgroundColor: 'rgba(14, 165, 233, 0.12)', border: '1px solid rgba(14, 165, 233, 0.25)', padding: '1px 7px', borderRadius: '6px', marginTop: '2px', flexShrink: 0 }}>
-                            #{item.item_number}
-                          </span>
-                        ) : null}
-                        <span style={{ fontSize: '15px', fontWeight: 900, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.02em', marginTop: '2px' }}>{language === 'mr' && item.marathi_name ? item.marathi_name : item.name}</span>
-                        <span style={{ fontSize: '9px', color: 'var(--text-secondary)', fontWeight: 800, backgroundColor: 'var(--bg-base)', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase' }}>
-                          {language === 'mr' && item.marathi_category ? item.marathi_category : item.category_name || 'Item'}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
+                      {item.item_number ? (
+                        <span style={{ fontSize: '10px', fontWeight: 900, color: '#0284c7', backgroundColor: 'rgba(14, 165, 233, 0.12)', border: '1px solid rgba(14, 165, 233, 0.25)', padding: '1px 6px', borderRadius: '5px', flexShrink: 0 }}>
+                          #{item.item_number}
                         </span>
-                      </div>
-                      {item.description && (
-                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>
-                          {item.description}
-                        </p>
-                      )}
+                      ) : null}
+                      <span
+                        title={getItemDisplayName(item)}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: isMobile ? '13px' : '14px',
+                          fontWeight: 800,
+                          color: 'var(--text-primary)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.01em',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          display: 'block',
+                          lineHeight: 1.25
+                        }}
+                      >
+                        {getItemDisplayName(item)}
+                      </span>
                     </div>
                     
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}>
-                      <span style={{ color: '#10b981', fontSize: '17px', fontWeight: 900 }}>₹{item.price}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '12px', flexShrink: 0 }}>
+                      <span style={{ color: '#10b981', fontSize: isMobile ? '13px' : '15px', fontWeight: 900, whiteSpace: 'nowrap' }}>₹{item.price}</span>
                       
                       {currentQty === 0 ? (
                         <button 
                           onClick={(e) => { e.stopPropagation(); addToOrder(item); }}
+                          aria-label={`Add ${getItemDisplayName(item)}`}
                           style={{
-                            padding: '6px 14px',
-                            borderRadius: '10px',
+                            minWidth: isMobile ? '32px' : '64px',
+                            height: '30px',
+                            padding: isMobile ? '0 8px' : '0 10px',
+                            borderRadius: '8px',
                             border: '1px solid #0ea5e9',
                             backgroundColor: 'rgba(14, 165, 233, 0.15)',
                             color: '#38bdf8',
@@ -1107,10 +1118,13 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '4px'
+                            justifyContent: 'center',
+                            gap: '4px',
+                            flexShrink: 0
                           }}
                         >
-                          <Plus size={14} /> {t('add_btn', 'ADD')}
+                          <Plus size={15} strokeWidth={3} />
+                          {!isMobile && <span>{t('add_btn', 'ADD')}</span>}
                         </button>
                       ) : (
                         <div 
@@ -1118,27 +1132,29 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '8px',
+                            gap: isMobile ? '5px' : '8px',
                             backgroundColor: '#0ea5e9',
-                            borderRadius: '10px',
-                            padding: '4px 10px',
-                            boxShadow: '0 2px 8px rgba(14, 165, 233, 0.4)'
+                            borderRadius: '8px',
+                            padding: isMobile ? '3px 7px' : '4px 9px',
+                            height: '30px',
+                            boxShadow: '0 2px 8px rgba(14, 165, 233, 0.35)',
+                            flexShrink: 0
                           }}
                         >
                           <button 
                             onClick={() => updateQuantity(cartItem.id, -1)}
-                            style={{ border: 'none', background: 'none', color: '#ffffff', cursor: 'pointer', padding: '2px', display: 'flex' }}
+                            style={{ border: 'none', background: 'none', color: '#ffffff', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
                           >
-                            <Minus size={14} />
+                            <Minus size={13} strokeWidth={3} />
                           </button>
-                          <span style={{ color: '#ffffff', fontWeight: 950, fontSize: '14px', minWidth: '16px', textAlign: 'center' }}>
+                          <span style={{ color: '#ffffff', fontWeight: 950, fontSize: '13px', minWidth: '14px', textAlign: 'center' }}>
                             {currentQty}
                           </span>
                           <button 
                             onClick={() => addToOrder(item)}
-                            style={{ border: 'none', background: 'none', color: '#ffffff', cursor: 'pointer', padding: '2px', display: 'flex' }}
+                            style={{ border: 'none', background: 'none', color: '#ffffff', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
                           >
-                            <Plus size={14} />
+                            <Plus size={13} strokeWidth={3} />
                           </button>
                         </div>
                       )}
@@ -1274,7 +1290,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                   {orderItems.map(item => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', backgroundColor: 'rgba(15, 23, 42, 0.9)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
                       <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                        <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '13px', wordBreak: 'break-word' }}>{item.item_number ? `${item.item_number} - ` : ''}{language === 'mr' && item.marathi_name ? item.marathi_name : item.name}</div>
+                        <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getItemDisplayName(item)}</div>
                         <div style={{ color: '#10b981', fontSize: '11px', fontWeight: 800, marginTop: '1px' }}>
                            ₹{Math.round(item.price * item.quantity)} {item.quantity > 1 && <span style={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: '9px' }}>(₹{Math.round(item.price)} each)</span>}
                         </div>
@@ -1418,7 +1434,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                   orderItems.map(item => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', backgroundColor: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                       <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                        <div style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `${item.item_number} - ` : ''}{language === 'mr' && item.marathi_name ? item.marathi_name : item.name}</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getItemDisplayName(item)}</div>
                         <div style={{ color: '#10b981', fontSize: '12px', fontWeight: 900, marginTop: '1px' }}>
                           ₹{item.price}
                         </div>
@@ -1658,7 +1674,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                    </div>
                    {billData.items.map((i, idx) => (
                       <div key={idx} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 60px 30px 70px' : '1fr 80px 60px 100px', fontSize: isMobile ? '12px' : '14px', fontWeight: 800, marginBottom: '6px', color: billData.is_paid ? '#ffffff' : 'var(--text-primary)' }}>
-                        <span style={{ paddingRight: '8px' }}>{i.name}</span><span style={{ textAlign: 'right' }}>₹{Math.round(i.price)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
+                        <span style={{ paddingRight: '8px' }}>{getItemDisplayName(i)}</span><span style={{ textAlign: 'right' }}>₹{Math.round(i.price)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
                       </div>
                    ))}
                 </div>

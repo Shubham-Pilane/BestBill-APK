@@ -228,7 +228,12 @@ const Dashboard = () => {
       setDeleteConfirmOpen(false);
       setTableToDelete(null);
     } catch (err) {
-      toast.error('Deletion failed');
+      if (err?.isDeleteCancelled) {
+        setDeleteConfirmOpen(false);
+        setTableToDelete(null);
+        return;
+      }
+      toast.error(err.response?.data?.message || 'Deletion failed');
     }
   };
 

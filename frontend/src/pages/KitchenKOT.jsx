@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 
 const KitchenKOT = () => {
-    const { t, language } = useLanguage();
+    const { t, language, getItemDisplayName } = useLanguage();
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [audioEnabled, setAudioEnabled] = useState(() => {
@@ -208,8 +208,13 @@ const KitchenKOT = () => {
                                                 boxShadow: `0 0 8px ${themeColor}`
                                             }} />
                                             <div>
-                                                <h4 style={{margin: 0, fontWeight: 600, fontSize: '16px', color: 'var(--text-primary)', letterSpacing: '0.02em' }}>
-                                                    {t('table', 'TABLE')} {order.table_number}
+                                                <h4 style={{margin: 0, fontWeight: 600, fontSize: '16px', color: 'var(--text-primary)', letterSpacing: '0.02em', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                    <span>{t('table', 'TABLE')} {order.table_number}</span>
+                                                    {order.kot_number ? (
+                                                        <span style={{ fontSize: '12px', fontWeight: 800, color: themeColor, backgroundColor: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '2px 8px', borderRadius: '6px' }}>
+                                                            {t('kot_no_label', 'KOT No')} #{order.kot_number}
+                                                        </span>
+                                                    ) : null}
                                                 </h4>
                                                 <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
                                                     {t('location', 'Location')}: {order.table_floor}
@@ -268,7 +273,7 @@ const KitchenKOT = () => {
                                                         fontWeight: 600,
                                                         color: 'var(--text-primary)'
                                                     }}>
-                                                        <span style={{ fontSize: '14px', fontWeight: 700 }}>{language === 'mr' && item.marathi_name ? item.marathi_name : item.name}</span>
+                                                        <span style={{ fontSize: '14px', fontWeight: 700 }}>{getItemDisplayName(item)}</span>
                                                         <span style={{ color: themeColor, fontWeight: 800 }}>x{item.quantity}</span>
                                                     </div>
                                                 ))}

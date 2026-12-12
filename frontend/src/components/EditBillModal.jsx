@@ -13,7 +13,7 @@ const safeDate = (dateString) => {
 
 const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
   const { user } = useAuth();
-  const { t, language } = useLanguage();
+  const { t, menuLanguage } = useLanguage();
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth <= 768);
   const [mobileTab, setMobileTab] = useState('items'); // 'items' | 'menu'
 
@@ -43,7 +43,7 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
 
-  const isMarathi = language === 'mr' || user?.app_language === 'mr';
+  const isMarathi = menuLanguage === 'mr';
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);

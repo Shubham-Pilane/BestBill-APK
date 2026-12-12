@@ -1,6 +1,75 @@
 import axios from 'axios';
 import { registerPlugin } from '@capacitor/core';
 import { handleRequest } from './localRouter';
+import {
+  getInternalPasswordStatus,
+  verifyInternalPassword,
+  saveInternalPasswords,
+  resetBillingHistoryPassword
+} from './internalPasswordService';
+import { requestDeletePassword } from '../utils/deleteAuth';
+
+const normalizeApiPath = (rawUrl = '') => {
+  let path = String(rawUrl || '').split('?')[0];
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    const match = path.match(/\/api(\/.*)$/);
+    path = match ? match[1] : path;
+  } else if (path.startsWith('/api')) {
+    path = path.substring(4);
+  }
+  if (!path.startsWith('/')) path = '/' + path;
+  return path.replace(/\/+$/, '') || '/';
+};
+
+const isProtectedDeleteRoute = (method, rawUrl = '') => {
+  if (String(method || 'get').toLowerCase() !== 'delete') return false;
+  const path = normalizeApiPath(rawUrl);
+  if (/^\/tables\/\d+$/.test(path)) return true;
+  return (
+    path.startsWith('/menu/') ||
+    path.startsWith('/expenses/') ||
+    path.startsWith('/inventory/') ||
+    path.startsWith('/credit/') ||
+    path.startsWith('/bills/') ||
+    path.startsWith('/rooms/') ||
+    path.startsWith('/cancel-orders/') ||
+    path.startsWith('/hotel/waiters/') ||
+    path === '/hotel/clear-test-data'
+  );
+};
+
+const handleInternalPasswordRoute = async (method, url, data) => {
+  const path = normalizeApiPath(url);
+  if (!path.startsWith('/hotel/internal-passwords')) return null;
+
+  const m = String(method || 'get').toLowerCase();
+  if (m === 'get' && path === '/hotel/internal-passwords/status') {
+    return { status: 200, data: await getInternalPasswordStatus() };
+  }
+  if (m === 'post' && path === '/hotel/internal-passwords/verify') {
+    const res = await verifyInternalPassword(data || {});
+    return res.valid
+      ? { status: 200, data: res }
+      : { status: 403, data: { message: res.message || 'Incorrect password', ...res } };
+  }
+  if (m === 'post' && path === '/hotel/internal-passwords/save') {
+    try {
+      const saved = await saveInternalPasswords(data || {});
+      return { status: 200, data: saved };
+    } catch (err) {
+      return { status: err.status || 403, data: { message: err.message || 'Failed to save' } };
+    }
+  }
+  if (m === 'post' && path === '/hotel/internal-passwords/reset-billing') {
+    try {
+      const saved = await resetBillingHistoryPassword(data || {});
+      return { status: 200, data: saved };
+    } catch (err) {
+      return { status: err.status || 403, data: { message: err.message || 'Reset failed' } };
+    }
+  }
+  return null;
+};
 
 const LocalWebServer = registerPlugin('LocalWebServer');
 
@@ -94,7 +163,8 @@ if (isNativeApp) {
         } catch (e) {}
       }
 
-      const response = await handleRequest(config.method || 'get', url, data, config.headers);
+      const internalResp = await handleInternalPasswordRoute(config.method || 'get', url, data);
+      const response = internalResp || await handleRequest(config.method || 'get', url, data, config.headers);
 
       // Resolve successfully if status code is in 2xx range
       if (response.status >= 200 && response.status < 300) {
@@ -130,12 +200,25 @@ if (isNativeApp) {
   };
 }
 
-// Add token to each request if it exists
-api.interceptors.request.use((config) => {
+// Add token to each request if it exists and enforce Delete Internal Password guard
+api.interceptors.request.use(async (config) => {
   const token = localStorage.getItem('token');
   if (token && token !== 'undefined' && token !== 'null') {
     config.headers.Authorization = `Bearer ${token}`;
   }
+
+  if (isProtectedDeleteRoute(config.method, config.url) && !config.headers['x-delete-password']) {
+    try {
+      const status = await getInternalPasswordStatus();
+      if (status?.hasDeletePassword) {
+        const verifiedPassword = await requestDeletePassword();
+        config.headers['x-delete-password'] = verifiedPassword;
+      }
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
   return config;
 });
 

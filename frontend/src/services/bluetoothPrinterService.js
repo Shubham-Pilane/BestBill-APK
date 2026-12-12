@@ -9,6 +9,18 @@ import {
 } from '../utils/devanagariRenderer';
 import { renderCenteredQrCodeToRaster } from '../utils/qrcodegen';
 import { formatTableStringForBill } from '../utils/pdfBill';
+import { generateNextKotNumber, enrichItemsWithMarathiNames } from '../db/localDb';
+
+const resolveLanguages = (data = {}) => {
+  const savedApp = typeof window !== 'undefined' ? localStorage.getItem('app_language') : null;
+  const savedMenu = typeof window !== 'undefined' ? localStorage.getItem('menu_language') : null;
+  const appLang = savedApp || data.language || 'en';
+  const menuLang = data.menu_language || savedMenu || appLang;
+  return {
+    isAppMarathi: appLang === 'mr',
+    isMenuMarathi: menuLang === 'mr'
+  };
+};
 
 // Helper to pad text left/right for ESC/POS alignment
 const padText = (str, len, align = 'left') => {
@@ -277,12 +289,23 @@ export async function formatKOT(data, printerSize = '58mm') {
   const LINE_WIDTH = is58mm ? 32 : 48;
   const builder = new EscposBuilder(is58mm);
   const dateStr = new Date().toLocaleString();
-  const isMarathi = (typeof window !== 'undefined' && localStorage.getItem('app_language') === 'mr') || data.language === 'mr';
+  const { isAppMarathi: isMarathi, isMenuMarathi } = resolveLanguages(data);
 
   const titleText = isMarathi ? 'किचन ऑर्डर (KOT)' : 'KITCHEN ORDER';
   builder.appendBytes(renderDevanagariLineToRaster(titleText, { paperSize: printerSize, align: 'center', isDouble: true }));
 
   builder.line('=', LINE_WIDTH);
+
+  const kotNum = data.kotNumber || data.kot_number;
+  if (kotNum) {
+    const kotLabel = isMarathi ? `केओटी क्र.: #${kotNum}` : `KOT No.: #${kotNum}`;
+    builder.appendBytes(renderDevanagariLineToRaster(kotLabel, {
+      paperSize: printerSize,
+      align: 'center',
+      isDouble: true,
+      fontWeight: 'bold'
+    }));
+  }
 
   let tStr = formatTableStringForBill(data.table || '', isMarathi);
   if (data.floor && !tStr.includes(data.floor) && !tStr.toLowerCase().includes('parcel') && !tStr.toLowerCase().includes('token') && !tStr.toLowerCase().includes('online')) {
@@ -318,7 +341,7 @@ export async function formatKOT(data, printerSize = '58mm') {
 
   (data.items || []).forEach(item => {
     const qty = item.quantity || item.qty || 1;
-    const itemName = String((isMarathi && item.marathi_name) ? item.marathi_name : (item.name || ''));
+    const itemName = String((isMenuMarathi && item.marathi_name) ? item.marathi_name : (item.name || ''));
 
     if (containsDevanagari(itemName)) {
       builder.appendBytes(renderKOTItemRowToRaster({ name: itemName, qty }, { paperSize: printerSize }));
@@ -360,7 +383,7 @@ export async function formatBill(data, printerSize = '58mm') {
   const LINE_WIDTH = is58mm ? 32 : 48;
   const builder = new EscposBuilder(is58mm);
   const dateStr = new Date().toLocaleString();
-  const isMarathi = (typeof window !== 'undefined' && localStorage.getItem('app_language') === 'mr') || data.language === 'mr';
+  const { isAppMarathi: isMarathi, isMenuMarathi } = resolveLanguages(data);
 
   // Render centered hotel logo if enabled
   const logoPrintingEnabled = data.logo_printing_enabled !== undefined
@@ -449,7 +472,7 @@ export async function formatBill(data, printerSize = '58mm') {
     const qty = item.quantity || item.qty || 1;
     const rate = formatAmount(item.price);
     const amt = formatAmount((item.price || 0) * qty);
-    const itemName = String((isMarathi && item.marathi_name) ? item.marathi_name : (item.name || ''));
+    const itemName = String((isMenuMarathi && item.marathi_name) ? item.marathi_name : (item.name || ''));
 
     if (containsDevanagari(itemName)) {
       builder.appendBytes(renderItemRowToRaster({ name: itemName, qty, rate, amt }, { paperSize: printerSize }));
@@ -982,7 +1005,27 @@ export class BluetoothPrinterService {
         let printBytes;
         let targetMac;
 
+        const { isMenuMarathi } = resolveLanguages(job);
+        if (isMenuMarathi && Array.isArray(job.items) && job.items.length > 0) {
+          job.items = await enrichItemsWithMarathiNames(job.items);
+        }
+
         if (job.type === 'KOT') {
+          if (!job.kotNumber && !job.kot_number && !job.isReprint) {
+            try {
+              const kotMeta = await generateNextKotNumber({
+                hotelId: job.hotelId || job.hotel_id,
+                orderId: job.orderId || job.order_id,
+                tableName: job.table,
+                waiterName: job.waiter
+              });
+              if (kotMeta?.kotNumber) {
+                job.kotNumber = kotMeta.kotNumber;
+              }
+            } catch (kotErr) {
+              console.warn('[BT PRINTER] KOT numbering error:', kotErr);
+            }
+          }
           const size = this.getPrinterSize('kot');
           targetMac = this.getSelectedPrinter('kot');
           printBytes = await formatKOT(job, size);

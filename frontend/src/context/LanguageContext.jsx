@@ -8,9 +8,37 @@ export const LanguageProvider = ({ children }) => {
         return localStorage.getItem('app_language') || 'en';
     });
 
+    const [menuLanguageOverride, setMenuLanguageOverride] = useState(() => {
+        return localStorage.getItem('menu_language') || null;
+    });
+
+    // Default to currently selected app language until the user saves an independent menu preference
+    const menuLanguage = menuLanguageOverride || language;
+
     const setLanguage = (lang) => {
         setLanguageState(lang);
         localStorage.setItem('app_language', lang);
+    };
+
+    const setMenuLanguage = (lang) => {
+        setMenuLanguageOverride(lang);
+        localStorage.setItem('menu_language', lang);
+    };
+
+    const getItemDisplayName = (item) => {
+        if (!item) return '';
+        if (menuLanguage === 'mr' && item.marathi_name && String(item.marathi_name).trim()) {
+            return item.marathi_name;
+        }
+        return item.name || '';
+    };
+
+    const getCategoryDisplayName = (cat) => {
+        if (!cat) return '';
+        if (menuLanguage === 'mr' && cat.marathi_name && String(cat.marathi_name).trim()) {
+            return cat.marathi_name;
+        }
+        return cat.name || '';
     };
 
     const t = (key, fallbackText) => {
@@ -53,7 +81,7 @@ export const LanguageProvider = ({ children }) => {
     }, [language]);
 
     return (
-        <LanguageContext.Provider value={{ language, setLanguage, t }}>
+        <LanguageContext.Provider value={{ language, setLanguage, menuLanguage, setMenuLanguage, getItemDisplayName, getCategoryDisplayName, t }}>
             {children}
         </LanguageContext.Provider>
     );

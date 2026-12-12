@@ -61,7 +61,10 @@ export const formatTableStringForBill = (rawTableStr, isMarathi = false) => {
  * Generates a professionally formatted PDF bill document definition using pdfMake.
  */
 export const createBillPDFDocDefinition = (billData, hotelInfo = {}) => {
-  const isMarathi = (typeof window !== 'undefined' && localStorage.getItem('app_language') === 'mr') || billData?.language === 'mr';
+  const appLang = (typeof window !== 'undefined' && localStorage.getItem('app_language')) || billData?.appLanguage || billData?.language || 'en';
+  const menuLang = (typeof window !== 'undefined' && (localStorage.getItem('menu_language') || localStorage.getItem('app_language'))) || billData?.menuLanguage || appLang;
+  const isMarathi = appLang === 'mr';
+  const isMenuMarathi = menuLang === 'mr';
   const hotelName = (hotelInfo.hotel_name || hotelInfo.name || 'BESTBILL').toUpperCase();
   const address = hotelInfo.hotel_location || hotelInfo.location || hotelInfo.address || '';
   const phone = hotelInfo.hotel_phone || hotelInfo.phone || '';
@@ -112,9 +115,10 @@ export const createBillPDFDocDefinition = (billData, hotelInfo = {}) => {
     const qty = item.quantity || item.qty || 1;
     const price = parseFloat(item.price || 0);
     const amount = qty * price;
+    const itemDisplayName = (isMenuMarathi && item.marathi_name && String(item.marathi_name).trim()) ? item.marathi_name : (item.name || 'Item');
     tableBody.push([
       { text: index++, alignment: 'center' },
-      { text: item.name || 'Item' },
+      { text: itemDisplayName },
       { text: qty.toString(), alignment: 'center' },
       { text: formatAmount(price), alignment: 'right' },
       { text: formatAmount(amount), alignment: 'right' }
@@ -328,11 +332,16 @@ export const shareBillPDFViaWhatsApp = (billData, hotelInfo = {}, customerPhone 
         return `${month}/${day}/${year} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
       };
 
+      const appLang = (typeof window !== 'undefined' && localStorage.getItem('app_language')) || billData?.appLanguage || billData?.language || 'en';
+      const menuLang = (typeof window !== 'undefined' && (localStorage.getItem('menu_language') || localStorage.getItem('app_language'))) || billData?.menuLanguage || appLang;
+      const isMenuMarathi = menuLang === 'mr';
+
       let itemsText = '';
       if (items && items.length > 0) {
         itemsText = `\n*Items:*\n`;
         items.forEach(item => {
-          itemsText += `• ${item.name || 'Item'} x ${item.quantity || 1} = ₹${formatAmount((item.price || 0) * (item.quantity || 1))}\n`;
+          const itemDisplayName = (isMenuMarathi && item.marathi_name && String(item.marathi_name).trim()) ? item.marathi_name : (item.name || 'Item');
+          itemsText += `• ${itemDisplayName} x ${item.quantity || 1} = ₹${formatAmount((item.price || 0) * (item.quantity || 1))}\n`;
         });
       }
 

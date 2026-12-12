@@ -222,7 +222,8 @@ const CreditManagement = () => {
       toast.success('Vendor deleted');
       setVendors(prev => prev.filter(v => v.id !== vendorId));
     } catch (err) {
-      toast.error('Failed to delete vendor');
+      if (err?.isDeleteCancelled) return;
+      toast.error(err.response?.data?.message || 'Failed to delete vendor');
     }
   };
 

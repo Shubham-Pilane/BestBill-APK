@@ -193,7 +193,27 @@ CREATE TABLE IF NOT EXISTS orders (
     is_prepared BOOLEAN DEFAULT 0,
     waiter_name TEXT,
     kot_sent_at TIMESTAMP,
+    kot_number INTEGER,
     removed_items_json TEXT DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS kot_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id INTEGER REFERENCES hotels(id) ON DELETE CASCADE,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    kot_number INTEGER NOT NULL,
+    kot_date TEXT NOT NULL,
+    table_name TEXT,
+    waiter_name TEXT,
+    created_at TIMESTAMP DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS internal_passwords (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id INTEGER UNIQUE NOT NULL,
+    billing_history_password TEXT DEFAULT '',
+    delete_password TEXT DEFAULT '',
+    updated_at TIMESTAMP DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS bills (
@@ -470,6 +490,9 @@ export const initDb = async () => {
     db.run(DDL_SCHEMA);
     try {
       db.run("ALTER TABLE orders ADD COLUMN removed_items_json TEXT DEFAULT '[]';");
+    } catch (e) {}
+    try {
+      db.run("ALTER TABLE orders ADD COLUMN kot_number INTEGER;");
     } catch (e) {}
     try {
       db.run("ALTER TABLE menu_items ADD COLUMN lang TEXT DEFAULT 'en';");
@@ -791,4 +814,161 @@ export const clearAllLocalData = async () => {
   }
 
   console.log('[LOCAL DB] All local account and database records wiped.');
+};
+
+export const getLocalDateString = (d = new Date()) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const getActiveHotelId = () => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const user = JSON.parse(localStorage.getItem('user') || 'null');
+      if (user?.hotel_id) return Number(user.hotel_id);
+      if (user?.id && user?.role === 'hotel') return Number(user.id);
+    }
+  } catch (e) {}
+  return 1;
+};
+
+let kotLockPromise = Promise.resolve();
+
+/**
+ * Generate the next sequential daily KOT number (1..N per local calendar date).
+ * Resets automatically to 1 when kotDate changes and records in kot_logs + active order.
+ */
+export const generateNextKotNumber = ({
+  hotelId = null,
+  orderId = null,
+  tableName = null,
+  waiterName = null,
+  date = null
+} = {}) => {
+  const run = async () => {
+    await initDb();
+    const resolvedHotelId = Number(hotelId || getActiveHotelId() || 1);
+    const kotDate = date || getLocalDateString();
+
+    const maxRes = await query(
+      `SELECT COALESCE(MAX(kot_number), 0) AS max_kot
+       FROM kot_logs
+       WHERE hotel_id = $1 AND kot_date = $2`,
+      [resolvedHotelId, kotDate]
+    );
+    const nextKotNumber = (Number(maxRes.rows[0]?.max_kot) || 0) + 1;
+
+    let resolvedOrderId = orderId ? Number(orderId) : null;
+    if (!resolvedOrderId && tableName) {
+      const cleanTable = String(tableName).replace(/^Table\s+/i, '').trim();
+      const orderRes = await query(
+        `SELECT o.id
+         FROM orders o
+         JOIN tables t ON o.table_id = t.id
+         WHERE t.hotel_id = $1
+           AND o.status = 'active'
+           AND (LOWER(TRIM(t.table_number)) = LOWER($2) OR LOWER('Table ' || TRIM(t.table_number)) = LOWER($3))
+         ORDER BY o.id DESC
+         LIMIT 1`,
+        [resolvedHotelId, cleanTable, String(tableName).trim()]
+      );
+      resolvedOrderId = orderRes.rows[0]?.id || null;
+    }
+
+    await query(
+      `INSERT INTO kot_logs (hotel_id, order_id, kot_number, kot_date, table_name, waiter_name)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [resolvedHotelId, resolvedOrderId, nextKotNumber, kotDate, tableName || null, waiterName || null]
+    );
+
+    if (resolvedOrderId) {
+      await query(
+        `UPDATE orders SET kot_number = $1 WHERE id = $2`,
+        [nextKotNumber, resolvedOrderId]
+      );
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kot-number-generated', {
+        detail: { kotNumber: nextKotNumber, kotDate, orderId: resolvedOrderId, tableName }
+      }));
+    }
+
+    return { kotNumber: nextKotNumber, kotDate, orderId: resolvedOrderId };
+  };
+
+  kotLockPromise = kotLockPromise.then(run, run);
+  return kotLockPromise;
+};
+
+/**
+ * Read latest kot_number mapped by order_id from orders/kot_logs.
+ */
+export const getOrderKotNumbersMap = async (orderIds = []) => {
+  if (!Array.isArray(orderIds) || orderIds.length === 0) return {};
+  await initDb();
+  const cleanIds = orderIds.map(Number).filter(n => Number.isFinite(n) && n > 0);
+  if (cleanIds.length === 0) return {};
+
+  const placeholders = cleanIds.map((_, idx) => `$${idx + 1}`).join(', ');
+  const res = await query(
+    `SELECT o.id AS order_id,
+            COALESCE(
+              o.kot_number,
+              (SELECT kl.kot_number FROM kot_logs kl WHERE kl.order_id = o.id ORDER BY kl.id DESC LIMIT 1)
+            ) AS kot_number
+     FROM orders o
+     WHERE o.id IN (${placeholders})`,
+    cleanIds
+  );
+
+  const map = {};
+  for (const row of res.rows) {
+    if (row.kot_number) {
+      map[row.order_id] = Number(row.kot_number);
+    }
+  }
+  return map;
+};
+
+/**
+ * Fill missing marathi_name on print/display items using local menu_items table.
+ */
+export const enrichItemsWithMarathiNames = async (items = []) => {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  const needsLookup = items.some(it => !it?.marathi_name || !String(it.marathi_name).trim());
+  if (!needsLookup) return items;
+
+  try {
+    await initDb();
+    const hotelId = getActiveHotelId();
+    const res = await query(
+      `SELECT id, name, marathi_name
+       FROM menu_items
+       WHERE hotel_id = $1 AND marathi_name IS NOT NULL AND TRIM(marathi_name) != ''`,
+      [hotelId]
+    );
+
+    const byId = new Map();
+    const byName = new Map();
+    for (const row of res.rows) {
+      if (row.id != null) byId.set(Number(row.id), row.marathi_name);
+      if (row.name) byName.set(String(row.name).trim().toLowerCase(), row.marathi_name);
+    }
+
+    return items.map(item => {
+      if (item?.marathi_name && String(item.marathi_name).trim()) return item;
+      const itemId = item?.menu_item_id || item?.id;
+      const found =
+        (itemId != null && byId.get(Number(itemId))) ||
+        (item?.name && byName.get(String(item.name).trim().toLowerCase())) ||
+        null;
+      return found ? { ...item, marathi_name: found } : item;
+    });
+  } catch (e) {
+    console.warn('[LOCAL DB] enrichItemsWithMarathiNames failed:', e);
+    return items;
+  }
 };
