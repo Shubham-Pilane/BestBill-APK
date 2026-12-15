@@ -15,7 +15,7 @@ const resolveLanguages = (data = {}) => {
   const savedApp = typeof window !== 'undefined' ? localStorage.getItem('app_language') : null;
   const savedMenu = typeof window !== 'undefined' ? localStorage.getItem('menu_language') : null;
   const appLang = savedApp || data.language || 'en';
-  const menuLang = data.menu_language || savedMenu || appLang;
+  const menuLang = savedMenu || data.menu_language || appLang;
   return {
     isAppMarathi: appLang === 'mr',
     isMenuMarathi: menuLang === 'mr'

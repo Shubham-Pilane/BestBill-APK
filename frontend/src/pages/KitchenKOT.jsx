@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import { playInternalChime } from '../components/Layout';
 import { onUpdate } from '../services/socketService';
 import { useLanguage } from '../context/LanguageContext';
+import { getOrderKotNumbersMap, enrichItemsWithMarathiNames } from '../db/localDb';
 import { 
   ChefHat, 
   Clock, 
@@ -52,7 +53,20 @@ const KitchenKOT = () => {
     const fetchKitchenOrders = async () => {
         try {
             const res = await api.get('/kitchen/orders');
-            setOrders(res.data);
+            const rawOrders = Array.isArray(res.data) ? res.data : [];
+            const orderIds = rawOrders.map(o => o.id).filter(Boolean);
+            const kotMap = orderIds.length > 0 ? await getOrderKotNumbersMap(orderIds) : {};
+            const hydratedOrders = await Promise.all(rawOrders.map(async (order) => {
+                const enrichedItems = Array.isArray(order.items) && order.items.length > 0
+                    ? await enrichItemsWithMarathiNames(order.items)
+                    : order.items;
+                return {
+                    ...order,
+                    kot_number: order.kot_number || kotMap[order.id] || null,
+                    items: enrichedItems
+                };
+            }));
+            setOrders(hydratedOrders);
             
             const currentCount = res.data.length;
             if (prevCount.current !== -1 && currentCount > prevCount.current) {

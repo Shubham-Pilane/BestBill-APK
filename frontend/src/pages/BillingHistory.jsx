@@ -17,6 +17,7 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { enrichItemsWithMarathiNames } from '../db/localDb';
 
 const getVfs = () => {
   if (pdfFonts && pdfFonts.pdfMake) return pdfFonts.pdfMake.vfs;
@@ -90,15 +91,16 @@ const BillingHistory = () => {
             const rawData = Array.isArray(res.data) ? res.data : (res.data?.bills || res.data?.data || []);
             const data = Array.isArray(rawData) ? rawData : [];
             // Parse items_json if it exists (from our backend modification)
-            const parsedData = data.map(b => {
+            const parsedData = await Promise.all(data.map(async (b) => {
                 let parsedItems = Array.isArray(b.items) && b.items.length > 0 ? b.items : [];
                 if (b.items_json && parsedItems.length === 0) {
                     try {
                         parsedItems = JSON.parse(b.items_json);
                     } catch (e) {}
                 }
-                return { ...b, parsedItems, items: parsedItems };
-            });
+                const enriched = parsedItems.length > 0 ? await enrichItemsWithMarathiNames(parsedItems) : parsedItems;
+                return { ...b, parsedItems: enriched, items: enriched };
+            }));
             setBills(parsedData);
         } catch (err) {
             console.error('[FETCH BILLS HISTORY ERR]', err);

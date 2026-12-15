@@ -1,4 +1,4 @@
-import { initDb, query, getActiveHotelId } from '../db/localDb';
+import { initDb, query, getActiveHotelId, saveDbFileNow } from '../db/localDb';
 
 export const INITIAL_INTERNAL_ACCESS_CODE = '9095';
 
@@ -100,6 +100,7 @@ export const saveInternalPasswords = async ({
     [current.hotelId, nextBilling, nextDelete]
   );
 
+  await saveDbFileNow();
   notifyStatusChanged();
 
   return {

@@ -4,6 +4,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import { toast } from 'react-hot-toast';
 import { Plus, Utensils, Tag, IndianRupee, Layers, ListChecks, Trash2, Edit2, X, Check, Save, Search, UploadCloud, ChevronDown, ChevronUp, Pin } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { enrichItemsWithMarathiNames, enrichCategoriesWithMarathiNames } from '../db/localDb';
 
 const MenuManagement = () => {
   const { language, menuLanguage, t, getCategoryDisplayName } = useLanguage();
@@ -55,14 +56,14 @@ const MenuManagement = () => {
         api.get('/menu/categories'),
         api.get(`/menu/items?page=${page}&limit=10&search=${encodeURIComponent(search)}`)
       ]);
-      setCategories(Array.isArray(catRes.data) ? catRes.data : []);
+      setCategories(await enrichCategoriesWithMarathiNames(Array.isArray(catRes.data) ? catRes.data : []));
       const itemsData = itemsRes.data;
       if (Array.isArray(itemsData)) {
-        setItems(itemsData);
+        setItems(await enrichItemsWithMarathiNames(itemsData));
         setTotalPages(Math.ceil(itemsData.length / 10) || 1);
         setCurrentPage(page);
       } else if (itemsData && typeof itemsData === 'object') {
-        setItems(itemsData.items || []);
+        setItems(await enrichItemsWithMarathiNames(itemsData.items || []));
         setTotalPages(itemsData.totalPages || 1);
         setCurrentPage(itemsData.currentPage || page);
       } else {

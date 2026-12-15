@@ -8,11 +8,21 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import SwapModal from './SwapModal';
 import { onUpdate } from '../services/socketService';
+import { enrichItemsWithMarathiNames, enrichCategoriesWithMarathiNames } from '../db/localDb';
 
 const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) => {
   if (!table) return null;
   const { user } = useAuth();
   const { t, language, menuLanguage, getItemDisplayName, getCategoryDisplayName } = useLanguage();
+  const getResolvedItemName = (item) => {
+    if (!item) return '';
+    if (item.marathi_name && String(item.marathi_name).trim()) return getItemDisplayName(item);
+    const match = allItems.find(
+      a => Number(a.id) === Number(item.menu_item_id || item.id) ||
+           (item.name && String(a.name || '').toLowerCase() === String(item.name).toLowerCase())
+    );
+    return getItemDisplayName(match?.marathi_name ? { ...item, marathi_name: match.marathi_name } : item);
+  };
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth < 768);
   const [categories, setCategories] = useState(initialMenu?.categories || []);
   const [allItems, setAllItems] = useState([]);
@@ -206,7 +216,8 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
   const fetchAllMenu = async () => {
     try {
       const res = await api.get('/menu/items');
-      setAllItems(res.data || []);
+      const raw = res.data || [];
+      setAllItems(await enrichItemsWithMarathiNames(raw));
     } catch (err) {
       console.error(err);
     }
@@ -226,8 +237,10 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
         ]);
 
         if (needsStaticFetch) {
-            setCategories(catRes.data || []);
+            setCategories(await enrichCategoriesWithMarathiNames(catRes.data || []));
             setAllTables(tablesRes.data || []);
+        } else if (Array.isArray(initialMenu?.categories) && initialMenu.categories.length > 0) {
+            setCategories(await enrichCategoriesWithMarathiNames(initialMenu.categories));
         }
         setOrderItems(orderRes.data?.items || []);
         
@@ -1261,25 +1274,25 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                 style={{
                   width: '100%',
                   height: '90vh',
-                  backgroundColor: '#070c18',
+                  backgroundColor: 'var(--bg-base)',
                   borderTopLeftRadius: '24px',
                   borderTopRightRadius: '24px',
                   display: 'flex',
                   flexDirection: 'column',
                   overflow: 'hidden',
-                  boxShadow: '0 -20px 50px rgba(0,0,0,0.8)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)'
+                  boxShadow: '0 -20px 50px rgba(0,0,0,0.35)',
+                  border: '1px solid var(--border-color)'
                 }}
               >
                 {/* Drawer Header */}
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#0f172a' }}>
+                <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'var(--bg-card)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Receipt size={16} color="#0ea5e9" />
-                    <h3 style={{ fontSize: '15px', fontWeight: 900, color: '#ffffff', margin: 0 }}>{t('active_selection', 'Active Selection')} ({orderItems.length})</h3>
+                    <h3 style={{ fontSize: '15px', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>{t('active_selection', 'Active Selection')} ({orderItems.length})</h3>
                   </div>
                   <button 
                     onClick={() => setIsMobileCartOpen(false)}
-                    style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                    style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: 'var(--bg-base)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                   >
                     <ChevronDown size={16} />
                   </button>
@@ -1288,25 +1301,25 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                 {/* Drawer Cart List - Compact to fit 6+ items easily */}
                 <div style={{ flex: 1, overflowY: 'auto', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {orderItems.map(item => (
-                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', backgroundColor: 'rgba(15, 23, 42, 0.9)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', backgroundColor: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                       <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                        <div style={{ color: '#ffffff', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getItemDisplayName(item)}</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getResolvedItemName(item)}</div>
                         <div style={{ color: '#10b981', fontSize: '11px', fontWeight: 800, marginTop: '1px' }}>
-                           ₹{Math.round(item.price * item.quantity)} {item.quantity > 1 && <span style={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: '9px' }}>(₹{Math.round(item.price)} each)</span>}
+                           ₹{Math.round(item.price * item.quantity)} {item.quantity > 1 && <span style={{ color: 'var(--text-muted)', fontSize: '9px' }}>(₹{Math.round(item.price)} each)</span>}
                         </div>
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <button 
                           onClick={() => updateQuantity(item.id, -1)} 
-                          style={{ border: 'none', width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.08)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                          style={{ border: '1px solid var(--border-color)', width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                         >
                           <Minus size={11} />
                         </button>
-                        <span style={{ color: '#ffffff', fontWeight: 900, fontSize: '13px', minWidth: '14px', textAlign: 'center' }}>{item.quantity}</span>
+                        <span style={{ color: 'var(--text-primary)', fontWeight: 900, fontSize: '13px', minWidth: '14px', textAlign: 'center' }}>{item.quantity}</span>
                         <button 
                           onClick={() => updateQuantity(item.id, 1)} 
-                          style={{ border: 'none', width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.08)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                          style={{ border: '1px solid var(--border-color)', width: '26px', height: '26px', borderRadius: '50%', backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                         >
                           <Plus size={11} />
                         </button>
@@ -1316,11 +1329,11 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                 </div>
 
                 {/* Drawer Cart Footer - Compact Bottom Section */}
-                <div style={{ padding: '10px 16px', backgroundColor: '#0f172a', borderTop: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ padding: '10px 16px', backgroundColor: 'var(--bg-card)', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '10px', fontWeight: 900, textTransform: 'uppercase' }}>{t('loyalty_discount', 'DISCOUNT')}</span>
-                      <div style={{ display: 'inline-flex', borderRadius: '4px', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.2)' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 900, textTransform: 'uppercase' }}>{t('loyalty_discount', 'DISCOUNT')}</span>
+                      <div style={{ display: 'inline-flex', borderRadius: '4px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                         <button
                           type="button"
                           onClick={() => setDiscountType('percentage')}
@@ -1330,8 +1343,8 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                             fontWeight: 900,
                             border: 'none',
                             cursor: 'pointer',
-                            backgroundColor: discountType === 'percentage' ? '#0ea5e9' : 'rgba(255,255,255,0.08)',
-                            color: '#ffffff'
+                            backgroundColor: discountType === 'percentage' ? '#0ea5e9' : 'var(--bg-base)',
+                            color: discountType === 'percentage' ? '#ffffff' : 'var(--text-secondary)'
                           }}
                         >
                           %
@@ -1345,8 +1358,8 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                             fontWeight: 900,
                             border: 'none',
                             cursor: 'pointer',
-                            backgroundColor: discountType === 'amount' ? '#0ea5e9' : 'rgba(255,255,255,0.08)',
-                            color: '#ffffff'
+                            backgroundColor: discountType === 'amount' ? '#0ea5e9' : 'var(--bg-base)',
+                            color: discountType === 'amount' ? '#ffffff' : 'var(--text-secondary)'
                           }}
                         >
                           ₹
@@ -1377,13 +1390,13 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                              }
                            }
                          }} 
-                         style={{ width: discountType === 'amount' ? '60px' : '40px', background: 'none', border: 'none', borderBottom: '2px solid #0ea5e9', color: '#ffffff', textAlign: 'center', fontWeight: 900, outline: 'none', fontSize: '12px' }} 
+                         style={{ width: discountType === 'amount' ? '60px' : '42px', backgroundColor: 'var(--bg-base)', border: 'none', borderBottom: '2px solid #0ea5e9', borderRadius: '6px 6px 0 0', padding: '2px 4px', color: 'var(--text-primary)', textAlign: 'center', fontWeight: 900, outline: 'none', fontSize: '12px' }} 
                       />
                       {discountType === 'percentage' && <span style={{ color: '#0ea5e9', fontSize: '11px', fontWeight: 900 }}>%</span>}
                     </div>
                   </div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '15px', fontWeight: 900, color: '#ffffff' }}>{t('final_due', 'Final Due')}</span>
+                    <span style={{ fontSize: '15px', fontWeight: 900, color: 'var(--text-primary)' }}>{t('final_due', 'Final Due')}</span>
                     <span style={{ color: '#10b981', fontSize: '18px', fontWeight: 1000 }}>₹{orderCalculations.grandTotal.toFixed(2)}</span>
                   </div>
 
@@ -1434,7 +1447,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                   orderItems.map(item => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', backgroundColor: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                       <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                        <div style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getItemDisplayName(item)}</div>
+                        <div style={{ color: 'var(--text-primary)', fontWeight: 800, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.item_number ? `#${item.item_number} ` : ''}{getResolvedItemName(item)}</div>
                         <div style={{ color: '#10b981', fontSize: '12px', fontWeight: 900, marginTop: '1px' }}>
                           ₹{item.price}
                         </div>
@@ -1674,7 +1687,7 @@ const OrderModal = ({ table, onClose, initialMenu, allTables: passedTables }) =>
                    </div>
                    {billData.items.map((i, idx) => (
                       <div key={idx} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 60px 30px 70px' : '1fr 80px 60px 100px', fontSize: isMobile ? '12px' : '14px', fontWeight: 800, marginBottom: '6px', color: billData.is_paid ? '#ffffff' : 'var(--text-primary)' }}>
-                        <span style={{ paddingRight: '8px' }}>{getItemDisplayName(i)}</span><span style={{ textAlign: 'right' }}>₹{Math.round(i.price)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
+                        <span style={{ paddingRight: '8px' }}>{getResolvedItemName(i)}</span><span style={{ textAlign: 'right' }}>₹{Math.round(i.price)}</span><span style={{ textAlign: 'right' }}>{i.quantity}</span><span style={{ textAlign: 'right' }}>₹{(i.price * i.quantity).toFixed(2)}</span>
                       </div>
                    ))}
                 </div>

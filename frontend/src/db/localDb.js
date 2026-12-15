@@ -828,7 +828,7 @@ export const getActiveHotelId = () => {
     if (typeof localStorage !== 'undefined') {
       const user = JSON.parse(localStorage.getItem('user') || 'null');
       if (user?.hotel_id) return Number(user.hotel_id);
-      if (user?.id && user?.role === 'hotel') return Number(user.id);
+      if (user?.id && (user?.role === 'owner' || user?.role === 'hotel')) return Number(user.id);
     }
   } catch (e) {}
   return 1;
@@ -947,7 +947,7 @@ export const enrichItemsWithMarathiNames = async (items = []) => {
     const res = await query(
       `SELECT id, name, marathi_name
        FROM menu_items
-       WHERE hotel_id = $1 AND marathi_name IS NOT NULL AND TRIM(marathi_name) != ''`,
+       WHERE (hotel_id = $1 OR $1 = 1) AND marathi_name IS NOT NULL AND TRIM(marathi_name) != ''`,
       [hotelId]
     );
 
@@ -970,5 +970,183 @@ export const enrichItemsWithMarathiNames = async (items = []) => {
   } catch (e) {
     console.warn('[LOCAL DB] enrichItemsWithMarathiNames failed:', e);
     return items;
+  }
+};
+
+export const enrichCategoriesWithMarathiNames = async (categories = []) => {
+  if (!Array.isArray(categories) || categories.length === 0) return categories;
+  const needsLookup = categories.some(c => !c?.marathi_name || !String(c.marathi_name).trim());
+  if (!needsLookup) return categories;
+
+  try {
+    await initDb();
+    const hotelId = getActiveHotelId();
+    const res = await query(
+      `SELECT id, name, marathi_name
+       FROM categories
+       WHERE (hotel_id = $1 OR $1 = 1) AND marathi_name IS NOT NULL AND TRIM(marathi_name) != ''`,
+      [hotelId]
+    );
+
+    const byId = new Map();
+    const byName = new Map();
+    for (const row of res.rows) {
+      if (row.id != null) byId.set(Number(row.id), row.marathi_name);
+      if (row.name) byName.set(String(row.name).trim().toLowerCase(), row.marathi_name);
+    }
+
+    return categories.map(cat => {
+      if (cat?.marathi_name && String(cat.marathi_name).trim()) return cat;
+      const found =
+        (cat?.id != null && byId.get(Number(cat.id))) ||
+        (cat?.name && byName.get(String(cat.name).trim().toLowerCase())) ||
+        null;
+      return found ? { ...cat, marathi_name: found } : cat;
+    });
+  } catch (e) {
+    console.warn('[LOCAL DB] enrichCategoriesWithMarathiNames failed:', e);
+    return categories;
+  }
+};
+
+export const normalizePaymentMethod = (method) => {
+  const lower = String(method || 'cash').trim().toLowerCase();
+  if (lower === 'online') return 'upi';
+  if (['cash', 'upi', 'partial', 'credit'].includes(lower)) return lower;
+  return 'cash';
+};
+
+export const getBillCreditInfo = async (billId) => {
+  if (!billId) return null;
+  try {
+    await initDb();
+    const res = await query(
+      `SELECT id, party_type, vendor_id, customer_name, customer_phone, amount, status
+       FROM credits
+       WHERE bill_id = $1
+       ORDER BY id DESC
+       LIMIT 1`,
+      [Number(billId)]
+    );
+    return res.rows[0] || null;
+  } catch (e) {
+    console.warn('[LOCAL DB] getBillCreditInfo failed:', e);
+    return null;
+  }
+};
+
+export const updateBillPaymentDetailsInDb = async (billId, payload = {}, updatedRow = null) => {
+  if (!billId || !payload?.payment_method) return null;
+  try {
+    await initDb();
+    const bid = Number(billId);
+    const existingRes = await query(
+      `SELECT id, final_amount, total_amount, is_paid
+       FROM bills
+       WHERE id = $1
+       LIMIT 1`,
+      [bid]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) return null;
+
+    const finalAmount = Number(
+      updatedRow?.final_amount ?? existing.final_amount ?? existing.total_amount ?? 0
+    );
+    const method = normalizePaymentMethod(payload.payment_method);
+
+    let cashAmount = 0;
+    let onlineAmount = 0;
+    if (method === 'cash') {
+      cashAmount = finalAmount;
+    } else if (method === 'upi') {
+      onlineAmount = finalAmount;
+    } else if (method === 'partial') {
+      cashAmount = Math.max(0, Number(payload.cash_amount || 0));
+      onlineAmount = Math.max(0, Number(payload.online_amount || 0));
+    }
+
+    const nextIsPaid = 1;
+    await query(
+      `UPDATE bills
+       SET payment_method = $1,
+           cash_amount = $2,
+           online_amount = $3,
+           is_paid = $4
+       WHERE id = $5`,
+      [method, cashAmount, onlineAmount, nextIsPaid, bid]
+    );
+
+    if (method === 'credit') {
+      const creditDetails = payload.credit_details || payload.creditDetails || {};
+      const existingCreditRes = await query(
+        `SELECT id, party_type, vendor_id, customer_name, customer_phone
+         FROM credits
+         WHERE bill_id = $1
+         ORDER BY id DESC
+         LIMIT 1`,
+        [bid]
+      );
+      const existingCredit = existingCreditRes.rows[0];
+      if (existingCredit) {
+        const nextPartyType = creditDetails.partyType || creditDetails.party_type || existingCredit.party_type || 'customer';
+        const nextVendorId =
+          nextPartyType === 'vendor'
+            ? (creditDetails.vendorId ?? creditDetails.vendor_id ?? existingCredit.vendor_id ?? null)
+            : null;
+        const nextCustomerName =
+          nextPartyType === 'customer'
+            ? (creditDetails.customerName ?? creditDetails.customer_name ?? existingCredit.customer_name ?? 'Credit Customer')
+            : null;
+        const nextCustomerPhone =
+          nextPartyType === 'customer'
+            ? (creditDetails.customerPhone ?? creditDetails.customer_phone ?? existingCredit.customer_phone ?? '')
+            : null;
+
+        await query(
+          `UPDATE credits
+           SET amount = $1,
+               status = 'pending',
+               settled_at = NULL,
+               settlement_payment_method = NULL,
+               party_type = $2,
+               vendor_id = $3,
+               customer_name = $4,
+               customer_phone = $5,
+               updated_at = datetime('now', 'localtime')
+           WHERE id = $6`,
+          [finalAmount, nextPartyType, nextVendorId, nextCustomerName, nextCustomerPhone, existingCredit.id]
+        );
+      } else {
+        const hotelId = Number(getActiveHotelId() || 1);
+        const partyType = creditDetails.partyType || creditDetails.party_type || 'customer';
+        const vendorId = partyType === 'vendor' ? (creditDetails.vendorId || creditDetails.vendor_id || null) : null;
+        const customerName = partyType === 'customer' ? (creditDetails.customerName || creditDetails.customer_name || 'Credit Customer') : null;
+        const customerPhone = partyType === 'customer' ? (creditDetails.customerPhone || creditDetails.customer_phone || '') : null;
+
+        await query(
+          `INSERT INTO credits (hotel_id, bill_id, party_type, vendor_id, customer_name, customer_phone, amount, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')`,
+          [hotelId, bid, partyType, vendorId, customerName, customerPhone, finalAmount]
+        );
+      }
+    } else {
+      await query(
+        `DELETE FROM credits
+         WHERE bill_id = $1 AND status = 'pending'`,
+        [bid]
+      );
+    }
+
+    await saveDbFileNow();
+    return {
+      payment_method: method,
+      cash_amount: cashAmount,
+      online_amount: onlineAmount,
+      is_paid: nextIsPaid
+    };
+  } catch (e) {
+    console.warn('[LOCAL DB] updateBillPaymentDetailsInDb failed:', e);
+    return null;
   }
 };

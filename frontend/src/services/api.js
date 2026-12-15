@@ -8,6 +8,7 @@ import {
   resetBillingHistoryPassword
 } from './internalPasswordService';
 import { requestDeletePassword } from '../utils/deleteAuth';
+import { updateBillPaymentDetailsInDb } from '../db/localDb';
 
 const normalizeApiPath = (rawUrl = '') => {
   let path = String(rawUrl || '').split('?')[0];
@@ -168,6 +169,17 @@ if (isNativeApp) {
 
       // Resolve successfully if status code is in 2xx range
       if (response.status >= 200 && response.status < 300) {
+        if (String(config.method || 'get').toLowerCase() === 'put' && data?.payment_method) {
+          const putBillMatch = normalizeApiPath(url).match(/^\/bills\/(\d+)$/);
+          if (putBillMatch) {
+            const updatedPayment = await updateBillPaymentDetailsInDb(Number(putBillMatch[1]), data, response.data);
+            if (updatedPayment && typeof response.data === 'object' && response.data !== null) {
+              response.data = { ...response.data, ...updatedPayment };
+            } else if (updatedPayment) {
+              response.data = { id: Number(putBillMatch[1]), ...updatedPayment };
+            }
+          }
+        }
         return {
           data: response.data,
           status: response.status,

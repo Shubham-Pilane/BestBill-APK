@@ -1,5 +1,6 @@
 import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
+import { enrichItemsWithMarathiNames } from '../db/localDb';
 
 if (pdfFonts && pdfFonts.pdfMake) {
   pdfMake.vfs = pdfFonts.pdfMake.vfs;
@@ -306,7 +307,7 @@ export const createBillPDFDocDefinition = (billData, hotelInfo = {}) => {
 };
 
 export const shareBillPDFViaWhatsApp = (billData, hotelInfo = {}, customerPhone = '') => {
-  return new Promise((resolve, reject) => {
+  return new Promise(async (resolve, reject) => {
     try {
       const billId = billData.bill_number || billData.billNumber || billData.id || billData.bill_id || 'receipt';
       const cleanPhone = customerPhone ? customerPhone.replace(/\\D/g, '') : '';
@@ -315,7 +316,11 @@ export const shareBillPDFViaWhatsApp = (billData, hotelInfo = {}, customerPhone 
       const address = hotelInfo.hotel_address || hotelInfo.hotel_location || hotelInfo.location || hotelInfo.address || '';
       const phone = hotelInfo.hotel_phone || hotelInfo.hotel_contact || hotelInfo.phone || '';
 
-      const items = billData.parsedItems || billData.items || [];
+      const rawItems = billData.parsedItems || billData.items || [];
+      const appLang = (typeof window !== 'undefined' && localStorage.getItem('app_language')) || billData?.appLanguage || billData?.language || 'en';
+      const menuLang = (typeof window !== 'undefined' && (localStorage.getItem('menu_language') || localStorage.getItem('app_language'))) || billData?.menuLanguage || appLang;
+      const isMenuMarathi = menuLang === 'mr';
+      const items = isMenuMarathi ? await enrichItemsWithMarathiNames(rawItems) : rawItems;
       const isPaid = billData.is_paid || billData.status === 'paid';
       const paymentMethod = billData.payment_method || 'CASH';
 
@@ -331,10 +336,6 @@ export const shareBillPDFViaWhatsApp = (billData, hotelInfo = {}, customerPhone 
         hours = hours ? hours : 12;
         return `${month}/${day}/${year} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
       };
-
-      const appLang = (typeof window !== 'undefined' && localStorage.getItem('app_language')) || billData?.appLanguage || billData?.language || 'en';
-      const menuLang = (typeof window !== 'undefined' && (localStorage.getItem('menu_language') || localStorage.getItem('app_language'))) || billData?.menuLanguage || appLang;
-      const isMenuMarathi = menuLang === 'mr';
 
       let itemsText = '';
       if (items && items.length > 0) {

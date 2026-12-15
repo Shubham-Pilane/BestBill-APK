@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import { X, Plus, Minus, Trash2, Printer, Save, Search, Receipt, Edit2, PlusCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { enrichItemsWithMarathiNames, enrichCategoriesWithMarathiNames, getBillCreditInfo, normalizePaymentMethod } from '../db/localDb';
 
 const safeDate = (dateString) => {
   if (!dateString) return new Date();
@@ -40,10 +41,48 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
       ? String(bill.discount_percentage)
       : '0'
   );
+  const [paymentMethod, setPaymentMethod] = useState(() => normalizePaymentMethod(bill?.payment_method));
+  const [partialCashAmount, setPartialCashAmount] = useState(() =>
+    normalizePaymentMethod(bill?.payment_method) === 'partial' && bill?.cash_amount !== undefined && bill?.cash_amount !== null
+      ? String(bill.cash_amount)
+      : ''
+  );
+  const [partialOnlineAmount, setPartialOnlineAmount] = useState(() =>
+    normalizePaymentMethod(bill?.payment_method) === 'partial' && bill?.online_amount !== undefined && bill?.online_amount !== null
+      ? String(bill.online_amount)
+      : ''
+  );
+  const [creditPartyType, setCreditPartyType] = useState('customer');
+  const [creditCustomerName, setCreditCustomerName] = useState('');
+  const [creditCustomerPhone, setCreditCustomerPhone] = useState('');
+  const [creditVendorId, setCreditVendorId] = useState('');
+  const [creditVendors, setCreditVendors] = useState([]);
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
 
   const isMarathi = menuLanguage === 'mr';
+
+  useEffect(() => {
+    if (paymentMethod !== 'credit') return;
+    let active = true;
+    (async () => {
+      try {
+        const [vendorsRes, creditInfo] = await Promise.all([
+          api.get('/credit/vendors').catch(() => ({ data: [] })),
+          bill?.id ? getBillCreditInfo(bill.id) : Promise.resolve(null)
+        ]);
+        if (!active) return;
+        setCreditVendors(Array.isArray(vendorsRes.data) ? vendorsRes.data : []);
+        if (creditInfo) {
+          setCreditPartyType(creditInfo.party_type || 'customer');
+          if (creditInfo.customer_name && !creditCustomerName) setCreditCustomerName(creditInfo.customer_name);
+          if (creditInfo.customer_phone && !creditCustomerPhone) setCreditCustomerPhone(creditInfo.customer_phone);
+          if (creditInfo.vendor_id && !creditVendorId) setCreditVendorId(String(creditInfo.vendor_id));
+        }
+      } catch (e) {}
+    })();
+    return () => { active = false; };
+  }, [paymentMethod, bill?.id]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
@@ -58,8 +97,8 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
           api.get('/menu/categories'),
           api.get('/menu/items')
         ]);
-        setCategories(Array.isArray(catRes.data) ? catRes.data : []);
-        setAllItems(Array.isArray(itemsRes.data) ? itemsRes.data : []);
+        setCategories(await enrichCategoriesWithMarathiNames(Array.isArray(catRes.data) ? catRes.data : []));
+        setAllItems(await enrichItemsWithMarathiNames(Array.isArray(itemsRes.data) ? itemsRes.data : []));
       } catch (err) {
         console.error('Failed to load menu for Edit Bill:', err);
         toast.error('Failed to load menu items');
@@ -330,9 +369,60 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
       return null;
     }
 
+    let cashAmt = 0;
+    let onlineAmt = 0;
+
+    if (paymentMethod === 'cash') {
+      cashAmt = totals.grandTotal;
+    } else if (paymentMethod === 'upi') {
+      onlineAmt = totals.grandTotal;
+    } else if (paymentMethod === 'partial') {
+      const cash = parseFloat(partialCashAmount);
+      const online = parseFloat(partialOnlineAmount);
+      if (isNaN(cash) || isNaN(online) || cash < 0 || online < 0) {
+        toast.error(t('partial_invalid_amounts', 'Please enter valid Cash and Online amounts'));
+        return null;
+      }
+      if (cash === 0 && online === 0) {
+        toast.error(t('partial_at_least_one', 'At least one payment amount must be greater than zero'));
+        return null;
+      }
+      const sum = Math.round((cash + online) * 100) / 100;
+      const expected = Math.round(totals.grandTotal * 100) / 100;
+      if (Math.abs(sum - expected) > 0.01) {
+        toast.error(`Split total (₹${sum.toFixed(2)}) must match Grand Total (₹${expected.toFixed(2)})`);
+        return null;
+      }
+      cashAmt = Math.round(cash * 100) / 100;
+      onlineAmt = Math.round(online * 100) / 100;
+    } else if (paymentMethod === 'credit') {
+      if (creditPartyType === 'customer') {
+        if (!creditCustomerName.trim() || !creditCustomerPhone.trim()) {
+          toast.error('Please enter customer name and mobile number for Credit');
+          return null;
+        }
+      } else if (!creditVendorId) {
+        toast.error('Please select a vendor for Credit');
+        return null;
+      }
+    }
+
     return {
       items: cleanItems,
-      discount_percentage: totals.discountPct
+      discount_percentage: totals.discountPct,
+      payment_method: paymentMethod,
+      cash_amount: cashAmt,
+      online_amount: onlineAmt,
+      ...(paymentMethod === 'credit'
+        ? {
+            credit_details: {
+              partyType: creditPartyType,
+              customerName: creditPartyType === 'customer' ? creditCustomerName.trim() : null,
+              customerPhone: creditPartyType === 'customer' ? creditCustomerPhone.trim() : null,
+              vendorId: creditPartyType === 'vendor' ? Number(creditVendorId) : null
+            }
+          }
+        : {})
     };
   };
 
@@ -361,7 +451,11 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
       if (onBillUpdated) onBillUpdated(res.data);
 
       try {
-        await api.post(`/bills/${bill.id}/print`);
+        await api.post(`/bills/${bill.id}/print`, {
+          paymentMethod: payload.payment_method,
+          cash_amount: payload.cash_amount,
+          online_amount: payload.online_amount
+        });
         toast.success(t('bill_updated_and_printed', 'Updated bill saved & sent to printer!'));
       } catch (printErr) {
         toast.error(printErr.response?.data?.message || 'Bill saved, but failed to trigger print');
@@ -1205,15 +1299,173 @@ const EditBillModal = ({ bill, onClose, onBillUpdated }) => {
               {/* Totals & Actions Footer */}
               <div
                 style={{
-                  padding: isMobile ? '12px 14px max(14px, env(safe-area-inset-bottom, 14px))' : '16px 20px',
+                  padding: isMobile ? '10px 14px max(12px, env(safe-area-inset-bottom, 12px))' : '14px 20px',
                   backgroundColor: 'var(--bg-card)',
                   borderTop: '1px solid var(--bg-border)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  maxHeight: isMobile ? '54vh' : '58vh',
+                  overflowY: 'auto'
                 }}
               >
+                {/* Editable Payment Method Section */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingBottom: '6px', borderBottom: '1px solid var(--bg-border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 900, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      {t('payment_method', 'Payment Method')}
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 900, color: paymentMethod === 'cash' ? '#10b981' : paymentMethod === 'upi' ? '#0ea5e9' : paymentMethod === 'partial' ? '#8b5cf6' : '#f59e0b', textTransform: 'uppercase' }}>
+                      {paymentMethod === 'upi' ? t('online', 'Online') : t(paymentMethod, paymentMethod)}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+                    {[
+                      { id: 'cash', label: t('cash', 'Cash'), color: '#10b981' },
+                      { id: 'upi', label: t('online', 'Online'), color: '#0ea5e9' },
+                      { id: 'partial', label: t('partial', 'Partial'), color: '#8b5cf6' },
+                      { id: 'credit', label: t('credit', 'Credit'), color: '#f59e0b' }
+                    ].map(opt => {
+                      const active = paymentMethod === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setPaymentMethod(opt.id);
+                            if (opt.id === 'partial' && !partialCashAmount && !partialOnlineAmount) {
+                              const half = Math.floor(totals.grandTotal / 2);
+                              setPartialCashAmount(String(half));
+                              setPartialOnlineAmount(String(Math.round((totals.grandTotal - half) * 100) / 100));
+                            }
+                          }}
+                          style={{
+                            padding: '8px 4px',
+                            borderRadius: '10px',
+                            border: active ? 'none' : '1px solid var(--bg-border)',
+                            backgroundColor: active ? opt.color : 'var(--bg-base)',
+                            color: active ? '#ffffff' : 'var(--text-secondary)',
+                            fontWeight: 900,
+                            fontSize: '11px',
+                            textTransform: 'uppercase',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {paymentMethod === 'partial' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', backgroundColor: 'var(--bg-base)', border: '1px solid rgba(139, 92, 246, 0.45)', borderRadius: '10px', padding: '8px 10px', marginTop: '2px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 900, color: '#8b5cf6', textTransform: 'uppercase' }}>Split Total: ₹{totals.grandTotal.toFixed(2)}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const half = Math.floor(totals.grandTotal / 2);
+                            setPartialCashAmount(String(half));
+                            setPartialOnlineAmount(String(Math.round((totals.grandTotal - half) * 100) / 100));
+                          }}
+                          style={{ border: '1px solid rgba(139,92,246,0.35)', backgroundColor: 'rgba(139,92,246,0.12)', color: '#8b5cf6', fontSize: '10px', fontWeight: 800, borderRadius: '6px', padding: '2px 7px', cursor: 'pointer' }}
+                        >
+                          50 / 50
+                        </button>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10px', fontWeight: 800, color: '#10b981', display: 'block', marginBottom: '2px' }}>Cash (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={partialCashAmount}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPartialCashAmount(val);
+                              const num = parseFloat(val);
+                              if (!isNaN(num) && num >= 0 && num <= totals.grandTotal) {
+                                setPartialOnlineAmount(String(Math.round((totals.grandTotal - num) * 100) / 100));
+                              }
+                            }}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 800, fontSize: '12px', outline: 'none' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10px', fontWeight: 800, color: '#0ea5e9', display: 'block', marginBottom: '2px' }}>Online (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={partialOnlineAmount}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPartialOnlineAmount(val);
+                              const num = parseFloat(val);
+                              if (!isNaN(num) && num >= 0 && num <= totals.grandTotal) {
+                                setPartialCashAmount(String(Math.round((totals.grandTotal - num) * 100) / 100));
+                              }
+                            }}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 800, fontSize: '12px', outline: 'none' }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentMethod === 'credit' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', backgroundColor: 'var(--bg-base)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: '10px', padding: '8px 10px', marginTop: '2px' }}>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setCreditPartyType('customer')}
+                          style={{ flex: 1, padding: '6px', borderRadius: '8px', fontSize: '11px', fontWeight: 800, cursor: 'pointer', border: '1px solid var(--bg-border)', backgroundColor: creditPartyType === 'customer' ? '#0ea5e9' : 'var(--bg-card)', color: creditPartyType === 'customer' ? '#ffffff' : 'var(--text-secondary)' }}
+                        >
+                          {t('customer', 'Customer')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCreditPartyType('vendor')}
+                          style={{ flex: 1, padding: '6px', borderRadius: '8px', fontSize: '11px', fontWeight: 800, cursor: 'pointer', border: '1px solid var(--bg-border)', backgroundColor: creditPartyType === 'vendor' ? '#0ea5e9' : 'var(--bg-card)', color: creditPartyType === 'vendor' ? '#ffffff' : 'var(--text-secondary)' }}
+                        >
+                          {t('vendor', 'Vendor')}
+                        </button>
+                      </div>
+                      {creditPartyType === 'customer' ? (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          <input
+                            placeholder={t('customer_name', 'Customer Name')}
+                            value={creditCustomerName}
+                            onChange={(e) => setCreditCustomerName(e.target.value)}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '12px', outline: 'none' }}
+                          />
+                          <input
+                            placeholder={t('mobile_number', 'Mobile No')}
+                            value={creditCustomerPhone}
+                            onChange={(e) => setCreditCustomerPhone(e.target.value)}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '12px', outline: 'none' }}
+                          />
+                        </div>
+                      ) : (
+                        <select
+                          value={creditVendorId}
+                          onChange={(e) => setCreditVendorId(e.target.value)}
+                          style={{ width: '100%', boxSizing: 'border-box', padding: '7px 8px', borderRadius: '8px', border: '1px solid var(--bg-border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '12px', outline: 'none' }}
+                        >
+                          <option value="">-- Select Vendor --</option>
+                          {creditVendors.map(v => (
+                            <option key={v.id} value={v.id}>{v.name}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 800, color: 'var(--text-secondary)' }}>
                   <span>{t('subtotal', 'Subtotal')}</span>
                   <span style={{ color: 'var(--text-primary)' }}>₹{totals.subtotal.toFixed(2)}</span>
